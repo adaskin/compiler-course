@@ -1,29 +1,12 @@
-- [Introduction to AI Compilers: From Tensors to Specialized Hardware](#introduction-to-ai-compilers-from-tensors-to-specialized-hardware)
-  - [The AI Compilation Pipeline](#the-ai-compilation-pipeline)
-  - [Why Traditional Compilers Aren't Enough](#why-traditional-compilers-arent-enough)
-  - [Why We Need AI Compilers](#why-we-need-ai-compilers)
-  - [The Mathematical Foundation of AI models](#the-mathematical-foundation-of-ai-models)
-    - [Higher-Dimensional Matrices](#higher-dimensional-matrices)
-    - [What Are Tensors? The Basic Data Structure of AI](#what-are-tensors-the-basic-data-structure-of-ai)
-    - [Common Pitfalls to Avoid](#common-pitfalls-to-avoid)
-  - [The Hardware Evolution: From Scalar to Tensor Processing](#the-hardware-evolution-from-scalar-to-tensor-processing)
-    - [1. Scalar Processors: The General-Purpose Workhorse](#1-scalar-processors-the-general-purpose-workhorse)
-    - [2. Vector Processors: Doing Many Things at Once](#2-vector-processors-doing-many-things-at-once)
-    - [3. Tensor Processors: Specialized for AI](#3-tensor-processors-specialized-for-ai)
-    - [Real Hardware Examples](#real-hardware-examples)
-    - [Hardware Specialization Spectrum](#hardware-specialization-spectrum)
-    - [Why This Matters for AI Compilers](#why-this-matters-for-ai-compilers)
-  - [The AI Compiler: Bridging Models and Hardware](#the-ai-compiler-bridging-models-and-hardware)
-    - [The AI Compilation Pipeline](#the-ai-compilation-pipeline-1)
-    - [AI Compiler Ecosystem](#ai-compiler-ecosystem)
-    - [Real-World Impact: Case Study](#real-world-impact-case-study)
-    - [Hands-On: From Tensor Operations to Compiled Code](#hands-on-from-tensor-operations-to-compiled-code)
-    - [AI Framework Comparison: PyTorch vs JAX vs TensorFlow](#ai-framework-comparison-pytorch-vs-jax-vs-tensorflow)
-    - [JAX Example: Functional and Composable](#jax-example-functional-and-composable)
-    - [From Framework Code to Optimized Hardware](#from-framework-code-to-optimized-hardware)
-  - [Why This Matters for You](#why-this-matters-for-you)
-  - [Further Learning Path](#further-learning-path)
-    - [From Here to AI Compiler Expert](#from-here-to-ai-compiler-expert)
+- [The AI Compilation Pipeline](#the-ai-compilation-pipeline)
+- [Why Traditional Compilers Aren't Enough](#why-traditional-compilers-arent-enough)
+- [Why We Need AI Compilers](#why-we-need-ai-compilers)
+- [The Mathematical Foundation of AI Models](#the-mathematical-foundation-of-ai-models)
+- [Tensors: The Basic Data Structure of AI](#tensors-the-basic-data-structure-of-ai)
+- [The Hardware Evolution: From Scalar to Tensor Processing](#the-hardware-evolution-from-scalar-to-tensor-processing)
+- [The AI Compiler: Bridging Models and Hardware](#the-ai-compiler-bridging-models-and-hardware)
+- [Why This Matters for You](#why-this-matters-for-you)
+- [Further Learning Path](#further-learning-path)
 
 # Introduction to AI Compilers: From Tensors to Specialized Hardware
 
@@ -149,441 +132,404 @@ results = compiled_model(input_data)
 
 ---
 
-## The Mathematical Foundation of AI models
+## The Mathematical Foundation of AI Models
 
-**Matrix Operations (What You Know):**
-- A matrix is a 2D grid of numbers: `A[rows][columns]`
-- Basic operation: Matrix multiplication
-
+**Matrix multiplication (what you know):**
 ```
-C = A × B
-where C[i][j] = Σ A[i][k] × B[k][j]
+C = A × B          C[i][j] = Σ_k A[i][k] × B[k][j]
 ```
 
-**In Neural Networks:**
-- A single image classification might require thousands of matrix multiplications
-- Each layer transforms data through matrix operations
-- Example: A simple fully connected layer:
+**In a neural network**, every layer is a function on arrays of numbers:
 ```
 Output = Activation(Input × Weights + Bias)
 ```
+- One image classification runs thousands of such operations
+- Real data has more than two dimensions: color channels, batches of images, sequences of words
+- So AI frameworks generalize vectors and matrices to **tensors**
 
 ---
 
-### Higher-Dimensional Matrices
+## Tensors: The Basic Data Structure of AI
 
-**Why We Need More Dimensions:**
-- Real data has more structure
-- An RGB image isn't just width×height—it has color channels (Red, Green, Blue)
-- We often process multiple images at once (batch processing)
+### What Is a Tensor?
 
----
+A **tensor** is an n-dimensional array whose elements all have one type.
+The number of dimensions is its **rank** (`ndim`).
 
-While matrix operations are fundamental, real-world AI models work with higher-dimensional data structures called tensors. 
-- This is because we often process batches of multi-channel data (like images or sequences).
+| Rank | Name | Example | Shape |
+|------|------|---------|-------|
+| 0 | scalar | temperature `25.0` | `()` |
+| 1 | vector | position `[x, y, z]` | `(3,)` |
+| 2 | matrix | grayscale image, 28×28 pixels | `(28, 28)` |
+| 3 | 3D tensor | one RGB image | `(3, 224, 224)` |
+| 4 | 4D tensor | a batch of 32 RGB images | `(32, 3, 224, 224)` |
 
----
-
-### What Are Tensors? The Basic Data Structure of AI
-
-In mathematics and computer science, a **tensor** is a generalization of vectors and matrices to higher dimensions. 
-- Think of it as a container for numerical data that can have multiple dimensions.
+*In machine learning, "tensor" simply means n-dimensional array (not the physics notion with transformation rules).*
 
 ---
 
-**Simple Analogy:**
-- **Scalar**: A single number (0-dimensional tensor)  
-  Example: `temperature = 25`
-- **Vector**: A list of numbers (1-dimensional tensor)  
-  Example: `position = [x, y, z]`
-- **Matrix**: A 2D grid of numbers (2-dimensional tensor)  
-  Example: `grayscale_image = [[0.1, 0.2], [0.3, 0.4]]`
-- **3D Tensor**: A cube of numbers  
-  Example: `RGB_image[height][width][color_channels]`
-- **Higher-Dimensional Tensors**: Used for batches of data, sequences, etc.
+### Reading a Shape
 
----
-
-**Why Tensors Matter in AI:**
-- Neural networks process data as tensors
-- Each layer transforms input tensors to output tensors
-- Operations like convolution, matrix multiplication, and activation functions work on tensors
-
----
-
-**Tensor Examples:**
 ```
-# A single grayscale image (28×28 pixels)
-Matrix: [28][28]
-
-# A batch of 32 RGB images (32×224×224×3)
-Tensor: [32, 224, 224, 3]
-  Dimension 0: Batch size (32 images)
-  Dimension 1: Height (224 pixels)
-  Dimension 2: Width (224 pixels)  
-  Dimension 3: Color channels (3: Red, Green, Blue)
+images.shape == (32, 3, 224, 224)       # PyTorch convention: NCHW
+                 │   │   │    └─ W: width  (224 pixels)
+                 │   │   └────── H: height (224 pixels)
+                 │   └────────── C: channels (Red, Green, Blue)
+                 └────────────── N: batch (32 images)
 ```
+- Total: 32 × 3 × 224 × 224 ≈ 4.8 million numbers
+- `images[5]` → the 6th image, shape `(3, 224, 224)`
+- `images[5, 0]` → its red channel, shape `(224, 224)`
+
+Other common shapes:
+- Text in a language model: `(batch, sequence_length, embedding_dim)`, e.g. `(8, 512, 768)`
+- TensorFlow stores images as NHWC `(32, 224, 224, 3)`: same data, different **layout**
 
 ---
 
-**Tensor Operations Example:**
-```python
-# Simple tensor operations (conceptual)
-input_tensor = [               # Batch of 2 images, each 2x2 pixels, 3 colors
-    [[[1, 2, 3], [4, 5, 6]],   # Image 1
-     [[7, 8, 9], [10, 11, 12]]],
-    
-    [[[13, 14, 15], [16, 17, 18]],   # Image 2
-     [[19, 20, 21], [22, 23, 24]]]
-]
-# Shape: [2, 2, 2, 3] = [batch_size, height, width, channels]
-```
+### A Tensor Is More Than Its Numbers
 
----
-
-#### Some Common Tensor Operations in AI:
-1. **Element-wise operations**: Apply function to each element
-2. **Matrix multiplication**: Dot product of matching dimensions
-3. **Convolution**: Slide filters across spatial dimensions
-4. **Reduction**: Sum/max/mean across dimensions
-5. **Reshaping**: Change tensor dimensions without changing data
-
----
-
- **1. Element-wise Operations**
-**Apply a function to every element individually**
+| Attribute | Meaning | Example |
+|-----------|---------|---------|
+| **shape** | size of each dimension | `(2, 3)` |
+| **dtype** | type of every element | `float32`, `float16`, `int8` |
+| **device** | where the data lives | `cpu`, `cuda:0`, `mps` |
+| **strides** | how to find an element in memory | `(3, 1)` |
 
 ```python
 import torch
+x = torch.tensor([[1., 2., 3.],
+                  [4., 5., 6.]])
+print(x.shape, x.dtype, x.device, x.stride())
+# torch.Size([2, 3]) torch.float32 cpu (3, 1)
+```
+*This is the "type" of a tensor: an AI compiler uses it the way a C compiler uses `int a[2][3]`.*
 
-# Create two tensors
+---
+
+### dtype: Fewer Bits, More Speed
+
+| dtype | Bytes per element | Typical use |
+|-------|-------------------|-------------|
+| float32 | 4 | default for training |
+| float16 / bfloat16 | 2 | mixed-precision training, inference |
+| float8 | 1 | LLM training and inference on recent GPUs |
+| int8 / int4 | 1 / 0.5 | quantized inference |
+
+- The 4.8M-element image batch: 19 MB in float32, 9.6 MB in float16
+- Half the bytes → half the memory traffic; tensor cores also run low precision much faster
+- The compiler inserts the conversions and keeps sums (accumulators) in higher precision
+
+---
+
+### Memory Layout: Tensors Are Flat in Memory
+
+Memory is one-dimensional. A 2×3 tensor is stored row by row (row-major, like a C array):
+```
+x = [[1, 2, 3],           memory:  1  2  3  4  5  6
+     [4, 5, 6]]           offset:  0  1  2  3  4  5
+```
+**Strides** say how many elements to skip for one step in each dimension:
+```
+x.stride() == (3, 1)      x[i][j] is at offset  i*3 + j*1
+x[1][2]  →  1*3 + 2*1 = 5  →  value 6
+```
+- General rule: `offset = Σ index[d] × stride[d]`
+- The same address arithmetic a C compiler generates for `a[i][j]` (code generation lecture)
+
+---
+
+### Views: Same Memory, Different Strides
+
+Many operations do not copy data; they only change the shape and strides.
+```
+x.T  (transpose, shape 3×2)  has strides (1, 3)
+x.T[2][1]  →  2*1 + 1*3 = 5  →  value 6        (same memory, no copy)
+```
+```python
+y = x.T
+print(y.stride(), y.is_contiguous())    # (1, 3) False
+print(y.data_ptr() == x.data_ptr())     # True: y shares x's memory
+z = y.contiguous()                      # copy into row-major order
+print(z.stride())                       # (2, 1)
+```
+- A view costs nothing, but walking a non-contiguous tensor jumps around in memory (cache-unfriendly)
+- When to copy into a better layout is a compiler decision
+
+---
+
+### Broadcasting: Shapes That Stretch
+
+If shapes differ, dimensions of size 1 are stretched to match (without copying):
+```
+A: (3, 1)  [[0],      B: (1, 4)  [[10, 20, 30, 40]]
+            [1],
+            [2]]
+A + B: (3, 4)   [[10, 20, 30, 40],
+                 [11, 21, 31, 41],
+                 [12, 22, 32, 42]]
+```
+**Rule:** compare shapes from the right; two sizes match if they are equal or one is 1 (missing dimensions count as 1).
+- `(32, 10) + (10,)` → `(32, 10)`: add one bias vector to every row of a batch
+- `(3, 4, 5) + (5, 6)` → error: 5 vs 6
+- Implemented as a view with stride 0 in the stretched dimension
+
+---
+
+### Why Tensors Matter for Compilers
+
+- **Shapes** are usually known before running → plan memory, tile loops, pick kernels
+- **dtype** is known → pick instructions (FP16 tensor cores, INT8 dot products)
+- **Strides/layout** are known → decide whether to copy, transpose or fuse
+- **Shape inference** is the AI compiler's type checker:
+```
+(32, 784) @ (784, 128)  →  (32, 128)
+(32, 784) @ (10, 128)   →  error: 784 ≠ 10   (caught before running)
+```
+
+---
+
+### Common Tensor Operations in AI
+
+1. **Element-wise operations**: apply a function to each element
+2. **Matrix multiplication**: dot products over a shared dimension
+3. **Convolution**: slide a filter across spatial dimensions
+4. **Reduction**: sum/max/mean across a dimension
+5. **Reshaping**: change the shape without changing the data
+
+Every neural network layer is a combination of these five.
+
+---
+
+**1. Element-wise Operations**
+
+```python
+import torch
 A = torch.tensor([[1.0, 2.0, 3.0],
                   [4.0, 5.0, 6.0]])
-
 B = torch.tensor([[2.0, 2.0, 2.0],
                   [2.0, 2.0, 2.0]])
 
-# Element-wise addition
-C = A + B
-print("Element-wise addition:")
-print(C)
-# Output: [[3., 4., 5.], [6., 7., 8.]]
-
-# Element-wise multiplication
-D = A * B
-print("\nElement-wise multiplication:")
-print(D)
-# Output: [[2., 4., 6.], [8., 10., 12.]]
-
-# Element-wise function application
-E = torch.exp(A)  # Apply exponential function to each element
-print("\nElement-wise exponential:")
-print(E)
-# Output: [[2.7183, 7.3891, 20.0855], [54.5982, 148.4132, 403.4288]]
+print(A + B)          # [[3., 4., 5.], [6., 7., 8.]]
+print(A * B)          # [[2., 4., 6.], [8., 10., 12.]]   (not matrix multiplication!)
+print(torch.exp(A))   # [[2.7183, 7.3891, 20.0855], [54.5981, 148.4132, 403.4288]]
 ```
 
-**Real AI Example:** Activation functions like ReLU
+**Real AI example:** the ReLU activation, `max(0, x)` for every element
 ```python
-# ReLU: Sets all negative values to 0
 x = torch.tensor([[-1.0, 2.0, -3.0],
                   [4.0, -5.0, 6.0]])
-
-relu_output = torch.relu(x)  # Element-wise max(0, x)
-print("ReLU activation:")
-print(relu_output)
-# Output: [[0., 2., 0.], [4., 0., 6.]]
+print(torch.relu(x))  # [[0., 2., 0.], [4., 0., 6.]]
 ```
 
 ---
 
-**2. Matrix Multiplication: Dot product of matching dimensions**
+**2. Matrix Multiplication**
 
 ```python
-# Create two matrices
-X = torch.tensor([[1.0, 2.0],   # Shape: 2x2
+X = torch.tensor([[1.0, 2.0],      # 2×2
                   [3.0, 4.0]])
-
-W = torch.tensor([[2.0, 0.0],   # Shape: 2x2
+W = torch.tensor([[2.0, 0.0],      # 2×2
                   [1.0, 2.0]])
-
-# Matrix multiplication
-Y = torch.matmul(X, W)  # or X @ W
-print("Matrix multiplication:")
-print(Y)
+Y = X @ W                          # same as torch.matmul(X, W)
+print(Y)                           # [[4., 4.], [10., 8.]]
 ```
-
----
-
-
 ```
-Output: [[4., 4.], [10., 8.]]
-Calculation:
-  Y[0,0] = 1*2 + 2*1 = 4
-  Y[0,1] = 1*0 + 2*2 = 4
-  Y[1,0] = 3*2 + 4*1 = 10
-  Y[1,1] = 3*0 + 4*2 = 8
+Y[0,0] = 1*2 + 2*1 = 4        Y[0,1] = 1*0 + 2*2 = 4
+Y[1,0] = 3*2 + 4*1 = 10       Y[1,1] = 3*0 + 4*2 = 8
 ```
-
----
-
-**Different dimensions example**
+**Different shapes:** `(2, 3) @ (3, 2)` → `(2, 2)`; the inner dimensions must match
 ```python
-A = torch.tensor([[1.0, 2.0, 3.0],  # Shape: 2x3
-                  [4.0, 5.0, 6.0]])
-
-B = torch.tensor([[1.0, 2.0],        # Shape: 3x2
-                  [3.0, 4.0],
-                  [5.0, 6.0]])
-
-C = A @ B  # Shape: 2x2
-print("\nMatrix multiplication with different shapes:")
-print(C)
-# Output: [[22., 28.], [49., 64.]]
+A = torch.tensor([[1., 2., 3.], [4., 5., 6.]])        # 2×3
+B = torch.tensor([[1., 2.], [3., 4.], [5., 6.]])      # 3×2
+print(A @ B)                                          # [[22., 28.], [49., 64.]]
 ```
 
 ---
 
-**Real AI Example:** Fully connected layer (dense layer)
-```python
-# Input features: 3 samples, each with 4 features
-input_data = torch.tensor([[1.0, 2.0, 3.0, 4.0],
-                           [2.0, 3.0, 4.0, 5.0],
-                           [3.0, 4.0, 5.0, 6.0]])  # Shape: 3x4
-# Weight matrix: transform 4 features to 3 outputs
-weights = torch.tensor([[0.1, 0.2, 0.3],
-                        [0.4, 0.5, 0.6],
-                        [0.7, 0.8, 0.9],
-                        [1.0, 1.1, 1.2]])  # Shape: 4x3
-# Bias vector
-bias = torch.tensor([0.1, 0.2, 0.3])
-# Fully connected layer: y = xW + b
-output = torch.matmul(input_data, weights) + bias
-print("\nFully connected layer output:")
-print(output)  # Shape: 3x3
-```
-
----
-
-**Convolution**
-**Slide filters across spatial dimensions**
+**Real AI Example: A Fully Connected (Dense) Layer**
 
 ```python
-# Create an image (1 image, 1 color channel, 5x5 pixels)
-image = torch.tensor([
-    [[[1.0, 2.0, 3.0, 4.0, 5.0],
-      [6.0, 7.0, 8.0, 9.0, 10.0],
-      [11.0, 12.0, 13.0, 14.0, 15.0],
-      [16.0, 17.0, 18.0, 19.0, 20.0],
-      [21.0, 22.0, 23.0, 24.0, 25.0]]]
-])  # Shape: [1, 1, 5, 5] = [batch, channels, height, width]
+x = torch.tensor([[1.0, 2.0, 3.0, 4.0],     # 3 samples, 4 features each
+                  [2.0, 3.0, 4.0, 5.0],
+                  [3.0, 4.0, 5.0, 6.0]])    # shape (3, 4)
+W = torch.tensor([[0.1, 0.2, 0.3],          # 4 features → 3 outputs
+                  [0.4, 0.5, 0.6],
+                  [0.7, 0.8, 0.9],
+                  [1.0, 1.1, 1.2]])         # shape (4, 3)
+b = torch.tensor([0.1, 0.2, 0.3])           # shape (3,)
 
-# Create a filter (1 input channel, 1 output channel, 3x3 kernel)
-filter = torch.tensor([
-    [[[1.0, 0.0, -1.0],
-      [1.0, 0.0, -1.0],
-      [1.0, 0.0, -1.0]]]
-])  # Shape: [1, 1, 3, 3] = [output_channels, input_channels, height, width]
-
-# Apply convolution
-output = torch.nn.functional.conv2d(image, filter, padding=1)
-print("Convolution output:")
-print(output)
-# The filter slides over the image, computing a dot product at each position
-# (deep-learning "convolution" is really cross-correlation: the filter is not flipped)
+y = x @ W + b          # (3,4) @ (4,3) → (3,3), then broadcast + b
+print(y.shape)         # torch.Size([3, 3])
 ```
 
 ---
 
-**Simpler 1D convolution example:**
+**3. Convolution: Slide a Filter Over the Image**
+
 ```python
-# 1D signal (like audio or time series data)
-signal = torch.tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
-signal = signal.unsqueeze(0).unsqueeze(0)  # Shape: [1, 1, 8]
+import torch.nn.functional as F
+image = torch.arange(1., 26.).reshape(1, 1, 5, 5)   # [batch, channels, H, W]
+# [[ 1,  2,  3,  4,  5],
+#  [ 6,  7,  8,  9, 10],
+#  ...
+#  [21, 22, 23, 24, 25]]
 
-# 1D filter (detecting edges)
-kernel = torch.tensor([[1.0, -1.0]]).unsqueeze(0).unsqueeze(0)  # Shape: [1, 1, 2]
+kernel = torch.tensor([[1., 0., -1.],               # vertical-edge detector
+                       [1., 0., -1.],
+                       [1., 0., -1.]]).reshape(1, 1, 3, 3)  # [out_ch, in_ch, kH, kW]
 
-# Convolution
-result = torch.nn.functional.conv1d(signal, kernel)
-print("\n1D convolution (edge detection):")
-print(result)
-# Output: [[[-1., -1., -1., -1., -1., -1., -1.]]]
-# Each output is difference between consecutive inputs
+out = F.conv2d(image, kernel)                       # no padding → 3×3 output
+print(out)       # every value is -6: left column minus right column, 3 rows
+```
+- Each output is a dot product of the 3×3 filter with one 3×3 window of the image
+- Deep-learning "convolution" does not flip the filter (it is really cross-correlation)
+
+---
+
+**Convolution in 1D (audio, time series)**
+
+```python
+signal = torch.tensor([1., 2., 3., 4., 5., 6., 7., 8.]).reshape(1, 1, 8)
+kernel = torch.tensor([1., -1.]).reshape(1, 1, 2)
+print(F.conv1d(signal, kernel))
+# [[[-1., -1., -1., -1., -1., -1., -1.]]]
+# each output = signal[i] - signal[i+1]
+```
+```
+signal:   1   2   3   4   5   6   7   8
+kernel:  [1  -1]
+          └→ 1*1 + 2*(-1) = -1
+             [1  -1]
+              └→ 2*1 + 3*(-1) = -1     ... 7 outputs from 8 inputs
 ```
 
 ---
 
-**4. Reduction Operations**
-**Sum/max/mean across dimensions**
+**4. Reductions: Collapse a Dimension**
 
 ```python
-# Create a tensor
-tensor = torch.tensor([[1.0, 2.0, 3.0],
-                       [4.0, 5.0, 6.0],
-                       [7.0, 8.0, 9.0]])
+t = torch.tensor([[1., 2., 3.],
+                  [4., 5., 6.],
+                  [7., 8., 9.]])
 
-# Sum all elements
-total_sum = torch.sum(tensor)
-print(f"Sum of all elements: {total_sum}")  # 45.0
+print(t.sum())          # 45.
+print(t.sum(dim=0))     # [12., 15., 18.]   down the rows  → one value per column
+print(t.sum(dim=1))     # [ 6., 15., 24.]   across columns → one value per row
+```
+```
+dim=0 removes the row dimension:      dim=1 removes the column dimension:
+  1  2  3                               1  2  3  → 6
+  4  5  6                               4  5  6  → 15
+  7  8  9                               7  8  9  → 24
+  ↓  ↓  ↓
+ 12 15 18
+```
 
-# Sum across rows (dimension 0)
-column_sums = torch.sum(tensor, dim=0)
-print(f"\nSum of each column (dim=0): {column_sums}")
-# Output: [12., 15., 18.] = [1+4+7, 2+5+8, 3+6+9]
+---
 
-# Sum across columns (dimension 1)
-row_sums = torch.sum(tensor, dim=1)
-print(f"Sum of each row (dim=1): {row_sums}")
-# Output: [6., 15., 24.] = [1+2+3, 4+5+6, 7+8+9]
+**More Reductions**
 
-# Mean across rows
-column_means = torch.mean(tensor, dim=0)
-print(f"\nMean of each column: {column_means}")
-# Output: [4., 5., 6.] = [12/3, 15/3, 18/3]
+```python
+print(t.mean(dim=0))           # [4., 5., 6.]
+print(t.max(dim=0).values)     # [7., 8., 9.]
+print(t.max())                 # 9.
+```
 
-# Maximum value in each column
-column_max = torch.max(tensor, dim=0)
-print(f"Max of each column: {column_max.values}")
-# Output: [7., 8., 9.]
-
-# Global maximum
-global_max = torch.max(tensor)
-print(f"Global maximum: {global_max}")  # 9.0
-
-# Softmax (common in classification)
+**Softmax** (classification): turn scores into probabilities that sum to 1
+```python
 scores = torch.tensor([2.0, 1.0, 0.1])
-probabilities = torch.softmax(scores, dim=0)
-print(f"\nSoftmax probabilities: {probabilities}")
-# Output: [0.6590, 0.2424, 0.0986] (sums to 1)
+print(torch.softmax(scores, dim=0))   # [0.6590, 0.2424, 0.0986]
+# softmax(x)_i = exp(x_i) / Σ_j exp(x_j)  →  an element-wise op + a reduction
 ```
 
 ---
 
-**5. Reshaping Operations**
-**Change tensor dimensions without changing data**
+**5. Reshaping: Same Data, New Shape**
 
 ```python
-# Create a 1D tensor
-original = torch.arange(12)  # [0, 1, 2, ..., 11]
-print(f"Original tensor: {original}")
-print(f"Original shape: {original.shape}")  # torch.Size([12])
+original = torch.arange(12)            # [0, 1, ..., 11], shape (12,)
 
-# Reshape to 2D
-reshaped_2d = original.reshape(3, 4)
-print("\nReshaped to 3x4:")
-print(reshaped_2d)
-# Output: [[0, 1, 2, 3],
-#          [4, 5, 6, 7],
-#          [8, 9, 10, 11]]
+print(original.reshape(3, 4))
+# [[ 0,  1,  2,  3],
+#  [ 4,  5,  6,  7],
+#  [ 8,  9, 10, 11]]
 
-# Reshape to 3D
-reshaped_3d = original.reshape(2, 3, 2)
-print("\nReshaped to 2x3x2:")
-print(reshaped_3d)
-print(f"Shape: {reshaped_3d.shape}")  # torch.Size([2, 3, 2])
+print(original.reshape(2, 3, 2).shape) # torch.Size([2, 3, 2])
+print(original.view(4, 3).shape)       # torch.Size([4, 3])  view: never copies
+```
+- The number of elements must stay the same: 12 = 3×4 = 2×3×2 = 4×3
+- On a contiguous tensor these only change shape and strides (no copy)
 
-# Transpose (swap dimensions)
-matrix = torch.tensor([[1.0, 2.0, 3.0],
-                       [4.0, 5.0, 6.0]])
-transposed = matrix.T  # or torch.transpose(matrix, 0, 1)
-print("\nOriginal matrix:")
-print(matrix)  # 2x3
-print("\nTransposed matrix:")
-print(transposed)  # 3x2
+---
 
-# Flatten (convert to 1D)
-flattened = matrix.flatten()
-print(f"\nFlattened: {flattened}")
-# Output: [1., 2., 3., 4., 5., 6.]
+**More Shape Operations**
 
-# View (similar to reshape but shares memory)
-viewed = original.view(4, 3)
-print("\nUsing view (4x3):")
-print(viewed)
+```python
+m = torch.tensor([[1., 2., 3.],
+                  [4., 5., 6.]])
+print(m.T.shape)         # torch.Size([3, 2])   transpose (a view)
+print(m.flatten())       # [1., 2., 3., 4., 5., 6.]
 
-# Squeeze/Unsqueeze (add/remove dimensions of size 1)
-tensor_3d = torch.randn(1, 3, 1, 5)  # Shape: [1, 3, 1, 5]
-squeezed = torch.squeeze(tensor_3d)  # Remove all size-1 dims
-print(f"\nOriginal shape: {tensor_3d.shape}")
-print(f"Squeezed shape: {squeezed.shape}")  # [3, 5]
+t = torch.randn(1, 3, 1, 5)
+print(t.squeeze().shape)          # torch.Size([3, 5])   remove size-1 dims
 
-# Add batch dimension (common in neural networks)
-single_image = torch.randn(3, 224, 224)  # [channels, height, width]
-batched = single_image.unsqueeze(0)  # Add batch dimension
-print(f"\nSingle image shape: {single_image.shape}")
-print(f"Batched shape: {batched.shape}")  # [1, 3, 224, 224]
+img = torch.randn(3, 224, 224)    # one image [C, H, W]
+print(img.unsqueeze(0).shape)     # torch.Size([1, 3, 224, 224])  add a batch dim
 ```
 
 ---
 
-**Complete Example: Simple Neural Network Layer**
+**Putting It Together: One Neural Network Layer**
 
 ```python
-# Putting it all together: A complete neural network layer
-def neural_network_layer(x, W, b):
-    """
-    x: input tensor of shape [batch_size, input_features]
-    W: weight matrix of shape [input_features, output_features]
-    b: bias vector of shape [output_features]
-    """
-    # Matrix multiplication: xW
-    z = torch.matmul(x, W)
-    # Add bias (broadcasting happens automatically)
-    z_plus_bias = z + b
-    # Apply ReLU activation (element-wise)
-    a = torch.relu(z_plus_bias)
-    return a
+def dense_relu(x, W, b):
+    """x: [batch, in_features], W: [in_features, out_features], b: [out_features]"""
+    z = x @ W            # 2. matrix multiplication
+    z = z + b            # 1. element-wise add (b is broadcast to every row)
+    return torch.relu(z) # 1. element-wise ReLU
 
-# Example usage
-batch_size = 4
-input_features = 10
-output_features = 5
+x = torch.randn(4, 10)   # batch of 4, 10 features
+W = torch.randn(10, 5)
+b = torch.randn(5)
+print(dense_relu(x, W, b).shape)   # torch.Size([4, 5])
+```
+- Three operations → in plain PyTorch, three kernels and two temporary tensors
+- An AI compiler can **fuse** them into one kernel (more on this later)
 
-# Create random inputs and parameters
-x = torch.randn(batch_size, input_features)
-W = torch.randn(input_features, output_features)
-b = torch.randn(output_features)
+---
 
-# Forward pass
-output = neural_network_layer(x, W, b)
-print(f"Input shape: {x.shape}")
-print(f"Weight shape: {W.shape}")
-print(f"Output shape: {output.shape}")
-# Output shape: [4, 5] (batch_size, output_features)
+### Common Pitfalls
+
+```python
+# 1. Inner dimensions must match for @
+A = torch.randn(3, 4)
+B = torch.randn(2, 4)
+# A @ B          # ERROR: (3,4) @ (2,4), 4 ≠ 2.   A @ B.T works: (3,4) @ (4,2)
+
+# 2. Shapes must be broadcastable
+C = torch.randn(3, 4, 5)
+D = torch.randn(5, 6)
+# C + D          # ERROR: trailing dims 5 vs 6
+
+# 3. reshape must keep the number of elements
+t = torch.randn(12)
+# t.reshape(3, 5)  # ERROR: 12 elements cannot fill 3×5 = 15
 ```
 
 ---
 
-### Common Pitfalls to Avoid
+**Pitfall 4: `view` Needs a Compatible Memory Layout**
 
 ```python
-# 1. Dimension mismatch in matrix multiplication
-A = torch.randn(3, 4)  # 3x4
-B = torch.randn(2, 4)  # 2x4
-# C = A @ B  # ERROR! Inner dimensions don't match (4 vs 2)
-
-# 2. Broadcasting might not do what you expect
-A = torch.randn(3, 4, 5)
-B = torch.randn(5, 6)
-# C = A + B  # ERROR! Shapes not broadcastable
-
-# 3. Reshape only works if total elements match
-tensor = torch.randn(12)
-# reshaped = tensor.reshape(3, 5)  # ERROR! 12 elements can't make 3x5 (needs 15)
-
-# 4. view() needs a compatible memory layout; reshape() copies if it must
 M = torch.randn(2, 3)
-non_contiguous = M.T            # transpose: same memory, different strides
-# viewed = non_contiguous.view(6)  # ERROR! Not viewable with these strides
-flat = non_contiguous.reshape(6)   # OK: reshape makes a copy when needed
-# (or call .contiguous().view(6))
+T = M.T                    # transpose: same memory, strides (1, 3)
+# T.view(6)                # ERROR: cannot flatten these strides without copying
+flat = T.reshape(6)        # OK: reshape copies when it must
+flat = T.contiguous().view(6)   # also OK: explicit copy, then view
 ```
-
----
-
-
-- These examples show how fundamental tensor operations form the building blocks of all AI models. 
-- Each neural network layer is just a combination of these basic operations!
+- `view` = "reinterpret the same memory"; `reshape` = "view if possible, otherwise copy"
+- Remember the strides slide: a transposed tensor's elements are not in row order in memory
 
 ---
 
@@ -698,7 +644,7 @@ for i in range(8):
     c[i] = a[i] + b[i]
 
 # SIMD does:
-c[0:7] = a[0:7] + b[0:7]  # All 8 additions in ONE instruction
+c[0:8] = a[0:8] + b[0:8]  # All 8 additions in ONE instruction
 ```
 
 ---
@@ -738,41 +684,313 @@ Global Memory (slow, all threads)    <-- All threads can access
 
 ---
 
-**CUDA Example: Vector Addition on GPU**
-```python
-# PyTorch example - shows GPU advantage
-import torch
-import time
+### Example: Vector Addition, From Kernels to One-Liners
 
-# Create large tensors
-size = 10000000  # 10 million elements
-a_cpu = torch.randn(size)
-b_cpu = torch.randn(size)
+One task, `c[i] = a[i] + b[i]` for n = 10 million floats, written at five levels:
 
-# CPU version
-start = time.time()
-c_cpu = a_cpu + b_cpu
-cpu_time = time.time() - start
+| Level | Code | Who decides the parallelism? |
+|-------|------|------------------------------|
+| 1 | C loop on the CPU | no parallelism (maybe SIMD by the C compiler) |
+| 2 | CUDA C kernel | you, by hand |
+| 3 | Python kernels: Numba, CuPy `RawKernel` | you, by hand, from Python |
+| 4 | Triton kernel | you choose blocks; the Triton compiler handles threads |
+| 5 | Array libraries: NumPy, CuPy, PyTorch | the library |
 
-# GPU version
-a_gpu = a_cpu.cuda()  # Move to GPU
-b_gpu = b_cpu.cuda()
+Then we see what an AI compiler adds on top: **fusion**.
 
-# GPU warm-up: the first CUDA call pays one-time initialization costs
-_ = a_gpu + b_gpu
-torch.cuda.synchronize()
-start = time.time()
-c_gpu = a_gpu + b_gpu
-torch.cuda.synchronize()  # Wait for GPU to finish
-gpu_time = time.time() - start
+---
 
-print(f"CPU time: {cpu_time:.4f} seconds")
-print(f"GPU time: {gpu_time:.4f} seconds")
-print(f"Speedup: {cpu_time/gpu_time:.1f}x")
-# Result depends on the hardware; for large, compute-heavy operations
-# (matmul, convolution) a GPU is often 10-100x faster. For a simple
-# element-wise add like this one the gain is smaller (it is memory-bound).
+**Level 1: C on the CPU**
+
+```c
+void vadd(const float *a, const float *b, float *c, int n) {
+    for (int i = 0; i < n; i++)      // one element per iteration
+        c[i] = a[i] + b[i];
+}
 ```
+- One core handles the elements one after another
+- At `-O3` the C compiler vectorizes this loop: 4 floats per SSE instruction, 8 with `-mavx2` (SIMD slide)
+- GCC even adds a run-time check that `c` does not overlap `a` or `b` (aliasing), so the vector version stays correct
+- The loop counter `i` decides which element is processed
+
+---
+
+**Level 2: CUDA C, the Kernel**
+
+The loop disappears: every GPU thread handles **one** value of `i`.
+```cuda
+__global__ void vadd(const float *a, const float *b, float *c, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;   // this thread's global index
+    if (i < n)                                       // the last block may be partial
+        c[i] = a[i] + b[i];
+}
+```
+```
+blockDim.x = 256      block 0              block 1              block 2
+threads:          [t0  t1 ... t255]   [t0  t1 ... t255]   [t0  t1 ... t255]  ...
+i:                  0   1 ...  255     256 257 ... 511     512 513 ... 767
+```
+- `__global__`: a function that runs on the GPU and is launched from the CPU
+- `blockIdx`, `blockDim`, `threadIdx`: built-in variables, different in each thread
+
+---
+
+**Level 2: CUDA C, the Host Code**
+
+Step 1: allocate GPU memory and copy the inputs over.
+```cuda
+int main(void) {
+    int n = 10000000;  size_t bytes = n * sizeof(float);
+    float *a = (float *)malloc(bytes), *b = (float *)malloc(bytes), *c = (float *)malloc(bytes);
+    /* ... fill a and b ... */
+    float *d_a, *d_b, *d_c;                                // device (GPU) pointers
+    cudaMalloc(&d_a, bytes); cudaMalloc(&d_b, bytes); cudaMalloc(&d_c, bytes);
+    cudaMemcpy(d_a, a, bytes, cudaMemcpyHostToDevice);     // CPU → GPU
+    cudaMemcpy(d_b, b, bytes, cudaMemcpyHostToDevice);
+```
+
+---
+
+**Level 2: CUDA C, the Host Code (continued)**
+
+Step 2: launch the kernel, copy the result back, free memory.
+```cuda
+    int threads = 256;
+    int blocks  = (n + threads - 1) / threads;             // round up: 39063 blocks
+    vadd<<<blocks, threads>>>(d_a, d_b, d_c, n);           // launch the kernel
+
+    cudaMemcpy(c, d_c, bytes, cudaMemcpyDeviceToHost);     // GPU → CPU
+    cudaFree(d_a); cudaFree(d_b); cudaFree(d_c);
+    free(a); free(b); free(c);
+    return 0;
+}
+```
+Build and run: `nvcc vadd.cu -o vadd && ./vadd`. Most of the code moves data: CPU and GPU have separate memories.
+
+---
+
+**Level 3a: A Python Kernel with Numba**
+
+The same kernel written in Python; Numba compiles it for the GPU on the first call.
+```python
+import numpy as np
+from numba import cuda
+
+@cuda.jit
+def vadd(a, b, c):
+    i = cuda.grid(1)          # = blockIdx.x * blockDim.x + threadIdx.x
+    if i < c.size:
+        c[i] = a[i] + b[i]
+```
+- `@cuda.jit` marks a GPU kernel; the body is the work of **one thread**
+- `cuda.grid(1)` gives the same global index as in CUDA C
+
+---
+
+**Level 3a: Launching the Numba Kernel**
+```python
+n = 10_000_000
+a = np.random.rand(n).astype(np.float32)
+b = np.random.rand(n).astype(np.float32)
+d_a, d_b = cuda.to_device(a), cuda.to_device(b)    # CPU → GPU
+d_c = cuda.device_array_like(a)
+
+threads = 256
+blocks = (n + threads - 1) // threads
+vadd[blocks, threads](d_a, d_b, d_c)                # launch: [grid, block]
+c = d_c.copy_to_host()                              # GPU → CPU
+assert np.allclose(c, a + b)
+```
+
+---
+
+**How Numba Compiles the Kernel**
+
+```
+Python bytecode → Numba IR (typed, SSA) → LLVM IR → NVVM → PTX (NVIDIA GPU assembly)
+```
+- Types are inferred from the arguments at the first call (`float32` arrays here): a JIT compiler
+- Same pipeline as our course: front end, typed IR, LLVM back end
+- NVIDIA now maintains the CUDA target as the `numba-cuda` package
+- No GPU? `NUMBA_ENABLE_CUDASIM=1` runs kernels in a slow simulator (use a small `n`)
+
+---
+
+**Level 3b: CUDA C Inside Python with CuPy**
+
+CuPy compiles a CUDA C string at run time (with NVRTC) and launches it from Python:
+```python
+import cupy as cp
+
+vadd = cp.RawKernel(r'''
+extern "C" __global__
+void vadd(const float *a, const float *b, float *c, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) c[i] = a[i] + b[i];
+}
+''', 'vadd')
+```
+- The string is exactly the CUDA C kernel from Level 2 (`extern "C"` keeps its name unmangled)
+
+---
+
+**Level 3b: Launching the CuPy Kernel**
+```python
+n = 10_000_000
+a = cp.random.rand(n, dtype=cp.float32)      # created directly in GPU memory
+b = cp.random.rand(n, dtype=cp.float32)
+c = cp.empty_like(a)
+threads = 256
+blocks = (n + threads - 1) // threads
+vadd((blocks,), (threads,), (a, b, c, cp.int32(n)))   # (grid, block, arguments)
+```
+- The kernel source is compiled once and cached; CuPy arrays are passed as device pointers
+
+---
+
+**Level 4: A Triton Kernel (Block-Level)**
+
+```python
+import torch, triton
+import triton.language as tl
+
+@triton.jit
+def vadd_kernel(a_ptr, b_ptr, c_ptr, n, BLOCK: tl.constexpr):
+    pid = tl.program_id(0)                       # which block am I?
+    offs = pid * BLOCK + tl.arange(0, BLOCK)     # a whole vector of indices
+    mask = offs < n                              # same role as `if (i < n)`
+    a = tl.load(a_ptr + offs, mask=mask)
+    b = tl.load(b_ptr + offs, mask=mask)
+    tl.store(c_ptr + offs, a + b, mask=mask)
+```
+- You write the work of **one block** with vector operations (`offs` holds 1024 indices)
+- The Triton compiler decides threads, vector loads and register use
+
+---
+
+**Level 4: Launching the Triton Kernel**
+```python
+n = 10_000_000
+a = torch.rand(n, device="cuda")
+b = torch.rand(n, device="cuda")
+c = torch.empty_like(a)
+grid = (triton.cdiv(n, 1024),)                   # number of blocks
+vadd_kernel[grid](a, b, c, n, BLOCK=1024)
+```
+- Triton is what `torch.compile` generates for GPUs
+- No GPU? `TRITON_INTERPRET=1` runs the kernel on CPU tensors
+
+---
+
+**Level 5: Array Libraries, No Kernel at All**
+
+```python
+import numpy as np                           # CPU
+a = np.random.rand(10_000_000).astype(np.float32)
+b = np.random.rand(10_000_000).astype(np.float32)
+c = a + b                                    # the loop runs in compiled C, with SIMD
+```
+```python
+import cupy as cp                            # NVIDIA GPU, NumPy-compatible API
+a_gpu, b_gpu = cp.asarray(a), cp.asarray(b)  # copy CPU → GPU
+c_gpu = a_gpu + b_gpu                        # launches a ready-made element-wise kernel
+c = cp.asnumpy(c_gpu)                        # copy GPU → CPU
+```
+
+---
+
+**Level 5: Array Libraries (continued)**
+```python
+import torch                                 # CPU, NVIDIA/AMD GPU, Apple GPU, ...
+device = "cuda" if torch.cuda.is_available() else "cpu"
+a_t = torch.from_numpy(a).to(device)
+b_t = torch.from_numpy(b).to(device)
+c_t = a_t + b_t                              # the same line on every device
+```
+- NumPy, CuPy and PyTorch share the same array model: shape, dtype, strides (tensor slides)
+- The library picks a precompiled kernel for each operation, one operation at a time
+
+---
+
+**Measuring It: CPU vs GPU in PyTorch**
+
+```python
+import torch, time
+a, b = torch.randn(10_000_000), torch.randn(10_000_000)
+
+start = time.perf_counter()
+c = a + b
+cpu_time = time.perf_counter() - start
+
+a_gpu, b_gpu = a.cuda(), b.cuda()
+_ = a_gpu + b_gpu                 # warm-up: the first CUDA call pays one-time setup costs
+torch.cuda.synchronize()
+start = time.perf_counter()
+c_gpu = a_gpu + b_gpu
+torch.cuda.synchronize()          # kernels run asynchronously: wait before stopping the clock
+gpu_time = time.perf_counter() - start
+print(f"CPU {cpu_time*1e3:.2f} ms, GPU {gpu_time*1e3:.2f} ms")
+```
+
+---
+
+**What the Measurement Shows**
+
+- Vector add is **memory-bound**: 3 memory accesses per addition, so the speedup follows memory bandwidth
+- Compute-heavy work (matmul, convolution) gains much more on a GPU (often 10-100×)
+- Copying to the GPU (`.cuda()`) can cost more than the addition itself
+
+---
+
+**What Changed Between the Levels?**
+
+| Level | You write | Parallelism decided by | Data movement |
+|-------|-----------|------------------------|---------------|
+| C loop | the loop | nobody (or the C compiler's SIMD) | none |
+| CUDA C, Numba, CuPy `RawKernel` | one thread's work | you (grid, block) | you (`cudaMemcpy`, `to_device`) |
+| Triton | one block's work | the Triton compiler | framework tensors |
+| NumPy, CuPy, PyTorch | a whole-array expression | the library | you pick the device |
+
+**Higher level = more productive, less control.** An AI compiler tries to give the top level the speed of hand-written kernels.
+
+---
+
+**Where the AI Compiler Comes In: Fusion**
+
+```python
+def f(a, b, c):
+    return (a + b) * c        # plain PyTorch: 2 kernels and 1 temporary tensor
+f_fast = torch.compile(f)     # one fused kernel
+```
+```
+Eager:     kernel 1:  t[i]   = a[i] + b[i]        reads 2n, writes n
+           kernel 2:  out[i] = t[i] * c[i]        reads 2n, writes n   → 6n memory accesses
+Compiled:  kernel:    out[i] = (a[i] + b[i]) * c[i]                    → 4n memory accesses
+```
+- Element-wise operations are memory-bound, so fewer memory accesses means faster
+- The temporary `t` never exists in memory: like removing temporaries in local optimization
+
+---
+
+**What `torch.compile` Actually Generated (CPU, 1000-element inputs, simplified)**
+
+Run with `TORCH_LOGS=output_code` to see it:
+```cpp
+extern "C" void kernel(const float* in_ptr0, const float* in_ptr1,
+                       const float* in_ptr2, float* out_ptr0) {
+    for (int64_t x0 = 0; x0 < 992; x0 += 16) {
+        auto tmp0 = Vectorized<float>::loadu(in_ptr0 + x0, 16);   // a
+        auto tmp1 = Vectorized<float>::loadu(in_ptr1 + x0, 16);   // b
+        auto tmp3 = Vectorized<float>::loadu(in_ptr2 + x0, 16);   // c
+        auto tmp2 = tmp0 + tmp1;
+        auto tmp4 = tmp2 * tmp3;
+        tmp4.store(out_ptr0 + x0);
+    }
+    // the last 8 elements: the same body with 8-wide vectors
+}
+```
+- One loop, SIMD vectors of 16 floats, `tmp2` stays in a register
+- On a GPU, TorchInductor emits the same fused computation as a Triton kernel (Level 4)
 
 ---
 
@@ -837,7 +1055,12 @@ row 0 (k=0):  [ b00 ] ----→  [ b01 ] ----→
 row 1 (k=1):  [ b10 ] ----→  [ b11 ] ----→
                 ↓              ↓
               c_i0           c_i1
+```
 
+---
+
+**Systolic Array: Step by Step**
+```
 Row i of A streams in from the left, skewed by one clock per row:
   t=0: a_i0 meets b00  →  sum = a_i0*b00
   t=1: a_i0 meets b01  →  sum = a_i0*b01      (column 1, row 0)
@@ -900,22 +1123,22 @@ A 1024×1024 matmul needs 2 × 1024³ ≈ 2.15 GFLOP (one multiply and one add p
 # On-device AI example. PyTorch's "mps" backend runs on the Apple GPU.
 # The Neural Engine is a separate accelerator, reached through Core ML
 # (e.g. after converting the model with coremltools), not through PyTorch.
-import torch
-import torchvision
-import time
+import torch, torchvision, time
 
-# Load a model
 model = torchvision.models.mobilenet_v2(weights="DEFAULT")  # pretrained weights
 model.eval()
-
-# Create sample input
-input_tensor = torch.randn(1, 3, 224, 224)
+input_tensor = torch.randn(1, 3, 224, 224)   # one RGB image
 
 # Run on CPU
 start = time.time()
 output_cpu = model(input_tensor)
 cpu_time = time.time() - start
+```
 
+---
+
+**Exercise 1 (continued): Run on the Apple GPU**
+```python
 # Run on the Apple GPU (if available)
 if torch.backends.mps.is_available():
     model = model.to('mps')
@@ -1232,22 +1455,16 @@ C = torch.matmul(A, B)  # This is a tensor operation
 __global__ void matmul_kernel(const float* A, const float* B, float* C) {
     int row = blockIdx.y * blockDim.y + threadIdx.y;
     int col = blockIdx.x * blockDim.x + threadIdx.x;
-    
-    __shared__ float tileA[32][32];
-    __shared__ float tileB[32][32];
-    
+    __shared__ float tileA[32][32], tileB[32][32];     // fast on-chip memory
     float sum = 0;
     for (int tile = 0; tile < 1024/32; tile++) {
-        // Load tiles from global to shared memory
+        // each thread loads one element of each tile from global memory
         tileA[threadIdx.y][threadIdx.x] = A[row*1024 + tile*32 + threadIdx.x];
         tileB[threadIdx.y][threadIdx.x] = B[(tile*32+threadIdx.y)*1024 + col];
-        __syncthreads();
-        
-        // Compute partial product
-        for (int k = 0; k < 32; k++) {
+        __syncthreads();                               // wait until the tiles are loaded
+        for (int k = 0; k < 32; k++)                   // partial dot product from the tiles
             sum += tileA[threadIdx.y][k] * tileB[k][threadIdx.x];
-        }
-        __syncthreads();
+        __syncthreads();                               // wait before overwriting the tiles
     }
     C[row*1024 + col] = sum;
 }
@@ -1263,22 +1480,24 @@ __global__ void matmul_kernel(const float* A, const float* B, float* C) {
 import torch
 import torch.nn as nn
 
-# Define a simple neural network
 class SimpleNet(nn.Module):
     def __init__(self):
         super().__init__()
         self.fc1 = nn.Linear(784, 128)
         self.fc2 = nn.Linear(128, 10)
-    
     def forward(self, x):
         x = torch.relu(self.fc1(x))
         return self.fc2(x)
 
-# Instantiate and run
 model = SimpleNet()
 x = torch.randn(32, 784)  # Batch of 32 images
-output = model(x)
+output = model(x)          # runs eagerly: one kernel per operation
+```
 
+---
+
+**PyTorch: Compiling and Exporting**
+```python
 # Compile (PyTorch 2): one line, same model code
 compiled_model = torch.compile(model)
 output = compiled_model(x)   # first call compiles; later calls reuse the compiled kernels
@@ -1286,8 +1505,6 @@ output = compiled_model(x)   # first call compiles; later calls reuse the compil
 # For deployment, export the graph (torch.export / ONNX)
 exported = torch.export.export(model, (x,))
 ```
-
----
 
 **PyTorch Compilation Flow:**
 ```
@@ -1313,8 +1530,13 @@ def predict(params, inputs):
     hidden = jnp.maximum(0, hidden)  # ReLU
     outputs = jnp.dot(hidden, W2) + b2
     return outputs
+```
+- A *pure* function: no hidden state, the parameters are passed in. This makes tracing and compiling easy (a functional programming idea)
 
-# Initialize parameters
+---
+
+**JAX: Compile and Differentiate**
+```python
 # JAX random numbers are explicit: split the key, never reuse it
 key = jax.random.PRNGKey(0)
 k1, k2, k3, k4, k5 = jax.random.split(key, 5)
@@ -1324,14 +1546,11 @@ W2 = jax.random.normal(k3, (128, 10))
 b2 = jax.random.normal(k4, (10,))
 params = (W1, b1, W2, b2)
 
-# JIT compile the entire function
-compiled_predict = jit(predict)
-
-# Use it (automatically uses XLA compiler)
+compiled_predict = jit(predict)     # trace once, compile with XLA
 x = jax.random.normal(k5, (32, 784))
 output = compiled_predict(params, x)
 
-# Also get gradients automatically
+# Gradients are a program transformation, and can be compiled too
 grad_fn = jit(grad(lambda p, x: predict(p, x).mean()))
 gradients = grad_fn(params, x)
 ```
@@ -1340,7 +1559,7 @@ gradients = grad_fn(params, x)
 
 **JAX Compilation Flow:**
 ```
-JAX Functions → XLA HLO IR → Optimizations → CPU/GPU/TPU code
+JAX function → jaxpr (JAX's IR) → StableHLO → XLA optimizations → CPU/GPU/TPU code
 ```
 
 ---
@@ -1393,13 +1612,19 @@ import jax.numpy as jnp
 def jax_model(x, W1, b1, W2, b2):
     h = jnp.maximum(0, x @ W1 + b1)
     return h @ W2 + b2
+```
 
+---
+
+**Same Model, Different Frameworks (continued)**
+```python
 # TensorFlow version
 import tensorflow as tf
 def tf_model(x, W1, b1, W2, b2):
     h = tf.nn.relu(tf.matmul(x, W1) + b1)
     return tf.matmul(h, W2) + b2
 ```
+- Three syntaxes, one computation: the compiler's input is the graph, not the source text
 
 ---
 
@@ -1431,8 +1656,13 @@ def tf_model(x, W1, b1, W2, b2):
 # 2. Memory Optimization: Reuse buffers
 # Before: Allocate memory for each intermediate tensor
 # After:  Reuse memory across operations
+#         (liveness analysis on tensors, like register allocation)
+```
 
-# 3. Hardware-Specific Optimizations (pseudo-code):
+---
+
+**Hardware-Specific Optimizations (pseudo-code)**
+```python
 if target == "NVIDIA_GPU":
     # Use Tensor Cores for FP16 matmul
     # Configure CUDA thread blocks
