@@ -1,1851 +1,1505 @@
-- [The AI Compilation Pipeline](#the-ai-compilation-pipeline)
-- [Why Traditional Compilers Aren't Enough](#why-traditional-compilers-arent-enough)
-- [Why We Need AI Compilers](#why-we-need-ai-compilers)
-- [The Mathematical Foundation of AI Models](#the-mathematical-foundation-of-ai-models)
-- [Tensors: The Basic Data Structure of AI](#tensors-the-basic-data-structure-of-ai)
-- [The Hardware Evolution: From Scalar to Tensor Processing](#the-hardware-evolution-from-scalar-to-tensor-processing)
-- [The AI Compiler: Bridging Models and Hardware](#the-ai-compiler-bridging-models-and-hardware)
-- [Why This Matters for You](#why-this-matters-for-you)
-- [Further Learning Path](#further-learning-path)
+---
+marp: true
+theme: default
+paginate: true
+size: 16:10
+style: |
+  section {
+    font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+    font-size: 25px;
+  }
+  section.lead {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+  }
+  h1 { color: #173f5f; }
+  h2 { color: #20639b; }
+  h3 { color: #3caea3; }
+  code { font-size: 0.88em; }
+  pre code { font-size: 0.68em; line-height: 1.3; }
+  table { font-size: 0.82em; }
+  .small { font-size: 0.78em; }
+  .columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  .callout {
+    background: #eaf4fb;
+    border-left: 5px solid #20639b;
+    padding: 10px 16px;
+  }
+---
 
-# Introduction to AI Compilers: From Tensors to Specialized Hardware
+<!-- _class: lead -->
+
+# Introduction to AI Compilers
+## From tensor programs to optimized hardware code
+
+**BIL 463 Compiler Design**  
+From Foundations to AI Systems
 
 ---
 
-## The AI Compilation Pipeline
-- In traditional programming, we write code that describes how to compute something. 
-- In AI, we define what to compute as:
-
-```
-      [Input Image]
-          ↓
-    [Convolution]
-          ↓
-   [Batch Normalization]
-          ↓
-      [ReLU]
-          ↓
-    [Max Pooling]
-          ↓
-     [Output]
-```
-
----
-
-**as a computational graph**
-```
-AI Framework (PyTorch/TensorFlow)
-         ↓
-   Graph Extraction
-         ↓
-Computational Graph (FX graph / ONNX / StableHLO)
-         ↓
-  Graph Optimizations
-         ↓
-Hardware-Specific Lowering  
-         ↓
-   Kernel Generation
-         ↓
-   Accelerator Code
-```
- *This graph structure—not text code—is what AI compilers work with.*
-
----
-
-## Why Traditional Compilers Aren't Enough
-
-**Traditional Compiler Flow:**
-```
-C/Java/Python Code → Lexing/Parsing → AST → Optimizations → Machine Code
-```
-
-**Problems for AI Models:**
-1. **Different input**: AI models are computational graphs, not text
-2. **Different operations**: Tensor operations vs scalar operations
-3. **Different optimization goals**: Numerical stability, memory hierarchy, parallel execution
-4. **Diverse targets**: Need to run on GPUs, TPUs, phones, edge devices—all with different capabilities
-   
----
-
-**Example Challenge:** A single AI model might need to run on:
-- An NVIDIA GPU in a data center
-- An iPhone (CPU, GPU, or Neural Engine, reached through Core ML)
-- A Raspberry Pi with limited memory
-- A Google TPU in the cloud
-
-Traditional compilers are built around CPU-style scalar code and cannot adapt a tensor program to this diversity automatically.
-
----
-
-## Why We Need AI Compilers
-**Before AI Compilers**
-**Traditional AI Deployment Workflow:**
-```python
-# Researcher's code (Python/PyTorch)
-model = MyNeuralNetwork()
-```
-**Engineer's nightmare (months of work):**
-1. Convert PyTorch to TensorFlow
-2. Hand-write CUDA kernels for NVIDIA GPUs
-3. Write Metal shaders for Apple devices
-4. Optimize ARM NEON code for Android
-5. Create separate branches for each hardware
-6. Performance tuning for each platform
-   
----
-
-
-**Typical results (illustrative numbers; they vary by model and hardware):**
-- **Inference latency**: 100ms
-- **Power consumption**: 10W
-- **Model size**: 500MB (FP32)
-- **Deployment time**: 6+ months
-- **Hardware support**: Limited to 1-2 platforms
-
----
-
-**With Modern AI Compilers: Write Once, Run Anywhere**
-
-**Today's Workflow with AI Compilers (pseudo-code):**
-```python
-# One implementation (Python/PyTorch/JAX)
-model = MyNeuralNetwork()
-
-# Single compilation step (compile_for_target is a made-up name)
-compiled_model = compile_for_target(
-    model=model,
-    target="auto",  # Auto-detects hardware
-    optimization_level=3
-)
-# Runs everywhere with optimal performance
-results = compiled_model(input_data)
-```
-
----
-
-**Achievable results (illustrative numbers):**
-- **Inference latency**: 10ms (10× faster)
-- **Power consumption**: 2W (5× more efficient)
-- **Model size**: 125MB (4× smaller with quantization)
-- **Deployment time**: Hours instead of months
-- **Hardware support**: Cloud GPUs, mobile phones, edge devices
-
----
-
-## The Mathematical Foundation of AI Models
-
-**Matrix multiplication (what you know):**
-```
-C = A × B          C[i][j] = Σ_k A[i][k] × B[k][j]
-```
-
-**In a neural network**, every layer is a function on arrays of numbers:
-```
-Output = Activation(Input × Weights + Bias)
-```
-- One image classification runs thousands of such operations
-- Real data has more than two dimensions: color channels, batches of images, sequences of words
-- So AI frameworks generalize vectors and matrices to **tensors**
-
----
-
-## Tensors: The Basic Data Structure of AI
-
-### What Is a Tensor?
-
-A **tensor** is an n-dimensional array whose elements all have one type.
-The number of dimensions is its **rank** (`ndim`).
-
-| Rank | Name | Example | Shape |
-|------|------|---------|-------|
-| 0 | scalar | temperature `25.0` | `()` |
-| 1 | vector | position `[x, y, z]` | `(3,)` |
-| 2 | matrix | grayscale image, 28×28 pixels | `(28, 28)` |
-| 3 | 3D tensor | one RGB image | `(3, 224, 224)` |
-| 4 | 4D tensor | a batch of 32 RGB images | `(32, 3, 224, 224)` |
-
-*In machine learning, "tensor" simply means n-dimensional array (not the physics notion with transformation rules).*
-
----
-
-### Reading a Shape
-
-```
-images.shape == (32, 3, 224, 224)       # PyTorch convention: NCHW
-                 │   │   │    └─ W: width  (224 pixels)
-                 │   │   └────── H: height (224 pixels)
-                 │   └────────── C: channels (Red, Green, Blue)
-                 └────────────── N: batch (32 images)
-```
-- Total: 32 × 3 × 224 × 224 ≈ 4.8 million numbers
-- `images[5]` → the 6th image, shape `(3, 224, 224)`
-- `images[5, 0]` → its red channel, shape `(224, 224)`
-
-Other common shapes:
-- Text in a language model: `(batch, sequence_length, embedding_dim)`, e.g. `(8, 512, 768)`
-- TensorFlow stores images as NHWC `(32, 224, 224, 3)`: same data, different **layout**
-
----
-
-### A Tensor Is More Than Its Numbers
-
-| Attribute | Meaning | Example |
-|-----------|---------|---------|
-| **shape** | size of each dimension | `(2, 3)` |
-| **dtype** | type of every element | `float32`, `float16`, `int8` |
-| **device** | where the data lives | `cpu`, `cuda:0`, `mps` |
-| **strides** | how to find an element in memory | `(3, 1)` |
+## One small computation
 
 ```python
-import torch
-x = torch.tensor([[1., 2., 3.],
-                  [4., 5., 6.]])
-print(x.shape, x.dtype, x.device, x.stride())
-# torch.Size([2, 3]) torch.float32 cpu (3, 1)
+out = torch.relu(x @ W + b)
 ```
-*This is the "type" of a tensor: an AI compiler uses it the way a C compiler uses `int a[2][3]`.*
+
+- `x`: a batch of input vectors
+- `W`: a weight matrix
+- `b`: a bias vector
+
+**Question for today:**
+
+> Why can running these three operations efficiently require a compiler?
+
+By the end, we will trace this expression from Python to optimized hardware code.
 
 ---
 
-### dtype: Fewer Bits, More Speed
+## Learning outcomes and roadmap
 
-| dtype | Bytes per element | Typical use |
-|-------|-------------------|-------------|
-| float32 | 4 | default for training |
-| float16 / bfloat16 | 2 | mixed-precision training, inference |
-| float8 | 1 | LLM training and inference on recent GPUs |
-| int8 / int4 | 1 / 0.5 | quantized inference |
+By the end of the core lecture, you should be able to:
 
-- The 4.8M-element image batch: 19 MB in float32, 9.6 MB in float16
-- Half the bytes → half the memory traffic; tensor cores also run low precision much faster
-- The compiler inserts the conversions and keeps sums (accumulators) in higher precision
+1. Explain the stages of an AI compilation pipeline.
+2. Trace a small tensor program through graph capture, validation, fusion, lowering, and code generation.
+3. Explain how CPU, GPU, and accelerator differences affect compiler decisions.
+4. Recognize where PyTorch, JAX, TVM, XLA, MLIR, and TensorRT fit.
+
+**Roadmap:** tensor programs → hardware constraints → compilation pipeline → tools
 
 ---
 
-### Memory Layout: Tensors Are Flat in Memory
+## From source code to hardware
 
-Memory is one-dimensional. A 2×3 tensor is stored row by row (row-major, like a C array):
+<div class="columns">
+<div>
+
+**Traditional compiler**
+
+```text
+Source code
+   ↓
+Lexing / parsing
+   ↓
+AST and semantic checks
+   ↓
+IR and optimizations
+   ↓
+Target code
 ```
-x = [[1, 2, 3],           memory:  1  2  3  4  5  6
-     [4, 5, 6]]           offset:  0  1  2  3  4  5
+
+</div>
+<div>
+
+**AI compiler**
+
+```text
+Model or tensor function
+   ↓
+Graph capture / import
+   ↓
+Shape and dtype inference
+   ↓
+Graph and loop optimizations
+   ↓
+CPU / GPU / accelerator code
 ```
-**Strides** say how many elements to skip for one step in each dimension:
-```
-x.stride() == (3, 1)      x[i][j] is at offset  i*3 + j*1
-x[1][2]  →  1*3 + 2*1 = 5  →  value 6
-```
-- General rule: `offset = Σ index[d] × stride[d]`
-- The same address arithmetic a C compiler generates for `a[i][j]` (code generation lecture)
+
+</div>
+</div>
+
+After capture or import, much of the optimization operates on **graph and loop-level IRs**, not the original source text.
 
 ---
 
-### Views: Same Memory, Different Strides
+## AI compilers extend traditional compilation
 
-Many operations do not copy data; they only change the shape and strides.
-```
-x.T  (transpose, shape 3×2)  has strides (1, 3)
-x.T[2][1]  →  2*1 + 1*3 = 5  →  value 6        (same memory, no copy)
-```
-```python
-y = x.T
-print(y.stride(), y.is_contiguous())    # (1, 3) False
-print(y.data_ptr() == x.data_ptr())     # True: y shares x's memory
-z = y.contiguous()                      # copy into row-major order
-print(z.stride())                       # (2, 1)
-```
-- A view costs nothing, but walking a non-contiguous tensor jumps around in memory (cache-unfriendly)
-- When to copy into a better layout is a compiler decision
+A conventional C compiler alone does not address every graph-level tensor optimization or accelerator-mapping decision.
+
+AI compilers add:
+
+- Tensor shape and dtype reasoning
+- Computational-graph transformations
+- Layout and memory planning
+- Parallel loop scheduling and tiling
+- Target-specific kernel selection and generation
+
+They also **reuse** traditional compiler technology: IRs, dataflow analysis, instruction selection, register allocation, and backends such as LLVM.
 
 ---
 
-### Broadcasting: Shapes That Stretch
-
-If shapes differ, dimensions of size 1 are stretched to match (without copying):
-```
-A: (3, 1)  [[0],      B: (1, 4)  [[10, 20, 30, 40]]
-            [1],
-            [2]]
-A + B: (3, 4)   [[10, 20, 30, 40],
-                 [11, 21, 31, 41],
-                 [12, 22, 32, 42]]
-```
-**Rule:** compare shapes from the right; two sizes match if they are equal or one is 1 (missing dimensions count as 1).
-- `(32, 10) + (10,)` → `(32, 10)`: add one bias vector to every row of a batch
-- `(3, 4, 5) + (5, 6)` → error: 5 vs 6
-- Implemented as a view with stride 0 in the stretched dimension
-
----
-
-### Why Tensors Matter for Compilers
-
-- **Shapes** are usually known before running → plan memory, tile loops, pick kernels
-- **dtype** is known → pick instructions (FP16 tensor cores, INT8 dot products)
-- **Strides/layout** are known → decide whether to copy, transpose or fuse
-- **Shape inference** is the AI compiler's type checker:
-```
-(32, 784) @ (784, 128)  →  (32, 128)
-(32, 784) @ (10, 128)   →  error: 784 ≠ 10   (caught before running)
-```
-
----
-
-### Common Tensor Operations in AI
-
-1. **Element-wise operations**: apply a function to each element
-2. **Matrix multiplication**: dot products over a shared dimension
-3. **Convolution**: slide a filter across spatial dimensions
-4. **Reduction**: sum/max/mean across a dimension
-5. **Reshaping**: change the shape without changing the data
-
-Every neural network layer is a combination of these five.
-
----
-
-**1. Element-wise Operations**
-
-```python
-import torch
-A = torch.tensor([[1.0, 2.0, 3.0],
-                  [4.0, 5.0, 6.0]])
-B = torch.tensor([[2.0, 2.0, 2.0],
-                  [2.0, 2.0, 2.0]])
-
-print(A + B)          # [[3., 4., 5.], [6., 7., 8.]]
-print(A * B)          # [[2., 4., 6.], [8., 10., 12.]]   (not matrix multiplication!)
-print(torch.exp(A))   # [[2.7183, 7.3891, 20.0855], [54.5981, 148.4132, 403.4288]]
-```
-
-**Real AI example:** the ReLU activation, `max(0, x)` for every element
-```python
-x = torch.tensor([[-1.0, 2.0, -3.0],
-                  [4.0, -5.0, 6.0]])
-print(torch.relu(x))  # [[0., 2., 0.], [4., 0., 6.]]
-```
-
----
-
-**2. Matrix Multiplication**
-
-```python
-X = torch.tensor([[1.0, 2.0],      # 2×2
-                  [3.0, 4.0]])
-W = torch.tensor([[2.0, 0.0],      # 2×2
-                  [1.0, 2.0]])
-Y = X @ W                          # same as torch.matmul(X, W)
-print(Y)                           # [[4., 4.], [10., 8.]]
-```
-```
-Y[0,0] = 1*2 + 2*1 = 4        Y[0,1] = 1*0 + 2*2 = 4
-Y[1,0] = 3*2 + 4*1 = 10       Y[1,1] = 3*0 + 4*2 = 8
-```
-**Different shapes:** `(2, 3) @ (3, 2)` → `(2, 2)`; the inner dimensions must match
-```python
-A = torch.tensor([[1., 2., 3.], [4., 5., 6.]])        # 2×3
-B = torch.tensor([[1., 2.], [3., 4.], [5., 6.]])      # 3×2
-print(A @ B)                                          # [[22., 28.], [49., 64.]]
-```
-
----
-
-**Real AI Example: A Fully Connected (Dense) Layer**
-
-```python
-x = torch.tensor([[1.0, 2.0, 3.0, 4.0],     # 3 samples, 4 features each
-                  [2.0, 3.0, 4.0, 5.0],
-                  [3.0, 4.0, 5.0, 6.0]])    # shape (3, 4)
-W = torch.tensor([[0.1, 0.2, 0.3],          # 4 features → 3 outputs
-                  [0.4, 0.5, 0.6],
-                  [0.7, 0.8, 0.9],
-                  [1.0, 1.1, 1.2]])         # shape (4, 3)
-b = torch.tensor([0.1, 0.2, 0.3])           # shape (3,)
-
-y = x @ W + b          # (3,4) @ (4,3) → (3,3), then broadcast + b
-print(y.shape)         # torch.Size([3, 3])
-```
-
----
-
-**3. Convolution: Slide a Filter Over the Image**
-
-```python
-import torch.nn.functional as F
-image = torch.arange(1., 26.).reshape(1, 1, 5, 5)   # [batch, channels, H, W]
-# [[ 1,  2,  3,  4,  5],
-#  [ 6,  7,  8,  9, 10],
-#  ...
-#  [21, 22, 23, 24, 25]]
-
-kernel = torch.tensor([[1., 0., -1.],               # vertical-edge detector
-                       [1., 0., -1.],
-                       [1., 0., -1.]]).reshape(1, 1, 3, 3)  # [out_ch, in_ch, kH, kW]
-
-out = F.conv2d(image, kernel)                       # no padding → 3×3 output
-print(out)       # every value is -6: left column minus right column, 3 rows
-```
-- Each output is a dot product of the 3×3 filter with one 3×3 window of the image
-- Deep-learning "convolution" does not flip the filter (it is really cross-correlation)
-
----
-
-**Convolution in 1D (audio, time series)**
-
-```python
-signal = torch.tensor([1., 2., 3., 4., 5., 6., 7., 8.]).reshape(1, 1, 8)
-kernel = torch.tensor([1., -1.]).reshape(1, 1, 2)
-print(F.conv1d(signal, kernel))
-# [[[-1., -1., -1., -1., -1., -1., -1.]]]
-# each output = signal[i] - signal[i+1]
-```
-```
-signal:   1   2   3   4   5   6   7   8
-kernel:  [1  -1]
-          └→ 1*1 + 2*(-1) = -1
-             [1  -1]
-              └→ 2*1 + 3*(-1) = -1     ... 7 outputs from 8 inputs
-```
-
----
-
-**4. Reductions: Collapse a Dimension**
-
-```python
-t = torch.tensor([[1., 2., 3.],
-                  [4., 5., 6.],
-                  [7., 8., 9.]])
-
-print(t.sum())          # 45.
-print(t.sum(dim=0))     # [12., 15., 18.]   down the rows  → one value per column
-print(t.sum(dim=1))     # [ 6., 15., 24.]   across columns → one value per row
-```
-```
-dim=0 removes the row dimension:      dim=1 removes the column dimension:
-  1  2  3                               1  2  3  → 6
-  4  5  6                               4  5  6  → 15
-  7  8  9                               7  8  9  → 24
-  ↓  ↓  ↓
- 12 15 18
-```
-
----
-
-**More Reductions**
-
-```python
-print(t.mean(dim=0))           # [4., 5., 6.]
-print(t.max(dim=0).values)     # [7., 8., 9.]
-print(t.max())                 # 9.
-```
-
-**Softmax** (classification): turn scores into probabilities that sum to 1
-```python
-scores = torch.tensor([2.0, 1.0, 0.1])
-print(torch.softmax(scores, dim=0))   # [0.6590, 0.2424, 0.0986]
-# softmax(x)_i = exp(x_i) / Σ_j exp(x_j)  →  an element-wise op + a reduction
-```
-
----
-
-**5. Reshaping: Same Data, New Shape**
-
-```python
-original = torch.arange(12)            # [0, 1, ..., 11], shape (12,)
-
-print(original.reshape(3, 4))
-# [[ 0,  1,  2,  3],
-#  [ 4,  5,  6,  7],
-#  [ 8,  9, 10, 11]]
-
-print(original.reshape(2, 3, 2).shape) # torch.Size([2, 3, 2])
-print(original.view(4, 3).shape)       # torch.Size([4, 3])  view: never copies
-```
-- The number of elements must stay the same: 12 = 3×4 = 2×3×2 = 4×3
-- On a contiguous tensor these only change shape and strides (no copy)
-
----
-
-**More Shape Operations**
-
-```python
-m = torch.tensor([[1., 2., 3.],
-                  [4., 5., 6.]])
-print(m.T.shape)         # torch.Size([3, 2])   transpose (a view)
-print(m.flatten())       # [1., 2., 3., 4., 5., 6.]
-
-t = torch.randn(1, 3, 1, 5)
-print(t.squeeze().shape)          # torch.Size([3, 5])   remove size-1 dims
-
-img = torch.randn(3, 224, 224)    # one image [C, H, W]
-print(img.unsqueeze(0).shape)     # torch.Size([1, 3, 224, 224])  add a batch dim
-```
-
----
-
-**Putting It Together: One Neural Network Layer**
+## Our running example
 
 ```python
 def dense_relu(x, W, b):
-    """x: [batch, in_features], W: [in_features, out_features], b: [out_features]"""
-    z = x @ W            # 2. matrix multiplication
-    z = z + b            # 1. element-wise add (b is broadcast to every row)
-    return torch.relu(z) # 1. element-wise ReLU
-
-x = torch.randn(4, 10)   # batch of 4, 10 features
-W = torch.randn(10, 5)
-b = torch.randn(5)
-print(dense_relu(x, W, b).shape)   # torch.Size([4, 5])
+    z = x @ W
+    z = z + b
+    return torch.relu(z)
 ```
-- Three operations → in plain PyTorch, three kernels and two temporary tensors
-- An AI compiler can **fuse** them into one kernel (more on this later)
+
+Example metadata:
+
+```text
+x:  (32, 784), float32
+W:  (784, 128), float32
+b:  (128,),     float32
+out: (32, 128), float32
+```
+
+```text
+x ──→ MatMul ──→ Add bias ──→ ReLU ──→ out
+       W ────────↑   b ────────↑
+```
+
+Keep this graph in mind: we will return to it at every stage.
 
 ---
 
-### Common Pitfalls
+<!-- _class: lead -->
+
+# Part 1
+## Tensor programs
+
+What information does the compiler receive?
+
+---
+
+## What is a tensor?
+
+In machine learning, a **tensor** is an n-dimensional array whose elements have one dtype.
+
+| Rank | Common name | Example | Shape |
+|---|---|---|---|
+| 0 | scalar | `25.0` | `()` |
+| 1 | vector | `[x, y, z]` | `(3,)` |
+| 2 | matrix | grayscale image | `(28, 28)` |
+| 3 | 3D tensor | one RGB image | `(3, 224, 224)` |
+| 4 | 4D tensor | batch of RGB images | `(32, 3, 224, 224)` |
+
+The number of dimensions is its **rank**, usually exposed as `ndim`.
+
+---
+
+## A tensor is more than its numbers
+
+| Attribute | Meaning | Example |
+|---|---|---|
+| **shape** | size of each dimension | `(32, 784)` |
+| **dtype** | element representation | `float32`, `float16`, `int8` |
+| **device** | where the data lives | `cpu`, `cuda:0`, `mps` |
+| **strides** | address arithmetic for indexing | `(784, 1)` |
+
+An AI compiler uses this metadata to:
+
+- check whether operations are valid;
+- estimate memory requirements;
+- select instructions and kernels;
+- decide when copies or layout changes are worthwhile.
+
+---
+
+## Shape inference is semantic analysis
+
+For matrix multiplication, the inner dimensions must agree:
+
+```text
+(32, 784) @ (784, 128) → (32, 128)    valid
+(32, 784) @ (10, 128)  → error         784 ≠ 10
+```
+
+This is analogous to type checking in a conventional compiler:
+
+- the operation is known;
+- operand metadata is checked;
+- result metadata is derived;
+- invalid programs can be rejected before execution.
+
+**Dynamic shapes** may require symbolic expressions, guards, specialization, or recompilation.
+
+---
+
+## Broadcasting: adding the bias
+
+`b` has shape `(128,)`, while `x @ W` has shape `(32, 128)`.
+
+```text
+(32, 128) + (128,) → (32, 128)
+```
+
+Compare shapes from the right. Dimensions are compatible when:
+
+- they are equal;
+- one of them is `1`;
+- a dimension is missing, which is treated as `1`.
+
+Conceptually, the same bias vector is added to every row.
+
+```text
+(3, 1) + (1, 4) → (3, 4)
+(3, 4, 5) + (5, 6) → error: trailing dimensions 5 and 6 differ
+```
+
+---
+
+## dtype and precision affect code generation
+
+| dtype | Bytes per element | Common role |
+|---|---:|---|
+| `float32` | 4 | training and general-purpose computation |
+| `float16` / `bfloat16` | 2 | mixed-precision training and inference |
+| `int8` | 1 | quantized inference |
+
+Lower precision can reduce memory traffic and enable specialized instructions.
+
+The compiler must also preserve required numerical behavior:
+
+- accumulation may use a higher-precision dtype;
+- conversion points can affect accuracy;
+- an optimization must respect the program's numerical contract.
+
+---
+
+## Memory layout: tensors are flat in memory
+
+```text
+x = [[1, 2, 3],
+     [4, 5, 6]]
+
+row-major memory: 1  2  3  4  5  6
+strides:          (3, 1)
+```
+
+For element `[i, j]`:
+
+```text
+offset = i × stride[0] + j × stride[1]
+       = i × 3 + j × 1
+```
+
+This is the same kind of address arithmetic generated for a C array.
+
+---
+
+## Views and copies
 
 ```python
-# 1. Inner dimensions must match for @
-A = torch.randn(3, 4)
-B = torch.randn(2, 4)
-# A @ B          # ERROR: (3,4) @ (2,4), 4 ≠ 2.   A @ B.T works: (3,4) @ (4,2)
+x = torch.tensor([[1., 2., 3.],
+                  [4., 5., 6.]])
+y = x.T
 
-# 2. Shapes must be broadcastable
-C = torch.randn(3, 4, 5)
-D = torch.randn(5, 6)
-# C + D          # ERROR: trailing dims 5 vs 6
-
-# 3. reshape must keep the number of elements
-t = torch.randn(12)
-# t.reshape(3, 5)  # ERROR: 12 elements cannot fill 3×5 = 15
+print(y.shape)          # torch.Size([3, 2])
+print(y.stride())       # (1, 3)
+print(y.is_contiguous())  # False
 ```
+
+- `y` changes shape and strides without copying the elements.
+- Walking a non-contiguous view may have less favorable memory access.
+- `contiguous()` creates a packed copy when required.
+
+**Compiler decision:** keep a view, change the loop order, or insert a layout conversion?
 
 ---
 
-**Pitfall 4: `view` Needs a Compatible Memory Layout**
+## Quick check
+
+For our running example:
+
+1. Why is `(32, 784) @ (784, 128)` valid?
+2. Why can `b` with shape `(128,)` be added to the result?
+3. What could change if `W` were stored in a different layout?
+4. Which decisions could a compiler make before seeing the actual values?
+
+---
+
+<!-- _class: lead -->
+
+# Part 2
+## Hardware constraints
+
+What makes target code different?
+
+---
+
+## Same graph, different implementation decisions
+
+```text
+MatMul → Add bias → ReLU
+```
+
+A compiler may need to choose:
+
+- loop order and tile sizes;
+- SIMD width or GPU parallel decomposition;
+- memory layouts and buffer locations;
+- arithmetic precision;
+- target-specific instructions or library kernels.
+
+The graph describes the computation. The target constrains which implementations are efficient and available.
+
+---
+
+## CPUs: general-purpose execution and SIMD
+
+CPU cores provide complex control, caches, pipelining, multicore execution, and vector instructions.
+
+**SIMD:** one instruction applies the same operation to several values.
+
+```text
+Scalar:  c[i]   = a[i]   + b[i]       # one element
+SIMD:    c[i:i+8] = a[i:i+8] + b[i:i+8]  # conceptually, eight floats
+```
+
+For our example, a CPU backend considers:
+
+- cache-friendly tiles;
+- vectorized inner loops;
+- parallel batches or output blocks;
+- avoiding unnecessary temporary arrays.
+
+---
+
+## GPUs: throughput-oriented parallelism
+
+Each output element of a matrix multiplication can be computed independently:
+
+```text
+C[i, j] = Σₖ A[i, k] × B[k, j]
+```
+
+A GPU can schedule many threads across its available cores.
+
+```text
+thread for (0, 0) → C[0, 0]
+thread for (0, 1) → C[0, 1]
+thread for (1, 0) → C[1, 0]
+...
+```
+
+They are **not all guaranteed to execute simultaneously**. The hardware schedules them in groups and waves.
+
+The compiler still has to organize memory reuse and synchronization.
+
+---
+
+## GPU memory and data movement
+
+```text
+Registers          fastest, per-thread
+   ↓
+Shared memory      fast, shared by a thread block
+   ↓
+Global memory      larger and slower, shared across the GPU
+```
+
+Additional considerations:
+
+- CPU and GPU memories are often separate.
+- Copies between them can cost more than a small kernel.
+- Threads repeatedly reading global memory can waste bandwidth.
+- Tiling and shared memory increase reuse.
+
+A compiler must optimize **computation and data movement together**.
+
+---
+
+## Tensor accelerators
+
+Tensor Cores, TPUs, and other accelerators specialize in matrix-like operations.
+
+Typical compiler choices include:
+
+- mapping matrix dimensions to hardware-supported tile shapes;
+- selecting supported precisions;
+- packing or transforming layouts;
+- scheduling data reuse through local memories;
+- falling back when an operation is unsupported.
+
+Specialization can improve throughput and energy efficiency, but the compiler must respect the target's constraints.
+
+---
+
+## What changes across targets?
+
+| Decision | CPU | GPU | Tensor accelerator |
+|---|---|---|---|
+| Parallel unit | SIMD lane / core | thread / block | matrix tile |
+| Important memory | cache hierarchy | global / shared / registers | local buffers / dataflow |
+| Layout | cache-friendly | coalescing and reuse | hardware-specific packing |
+| Precision | FP32 / vector types | FP32 / FP16 / BF16 | target-dependent |
+| Fallback | scalar or vector loop | general GPU kernel | CPU/GPU or another kernel |
+
+There is no single implementation that is best for every target and input shape.
+
+---
+
+## Quick check
+
+For `MatMul → Add → ReLU`, give one possible reason to choose different implementations for:
+
+1. a small matrix on a CPU;
+2. a large batch on a GPU;
+3. a quantized model on an edge accelerator.
+
+What overheads might dominate a small workload?
+
+---
+
+<!-- _class: lead -->
+
+# Part 3
+## The AI compilation pipeline
+
+We now have the input metadata and the hardware constraints.
+
+---
+
+## Step 1: capture or import the computation
 
 ```python
-M = torch.randn(2, 3)
-T = M.T                    # transpose: same memory, strides (1, 3)
-# T.view(6)                # ERROR: cannot flatten these strides without copying
-flat = T.reshape(6)        # OK: reshape copies when it must
-flat = T.contiguous().view(6)   # also OK: explicit copy, then view
-```
-- `view` = "reinterpret the same memory"; `reshape` = "view if possible, otherwise copy"
-- Remember the strides slide: a transposed tensor's elements are not in row order in memory
-
----
-
-## The Hardware Evolution: From Scalar to Tensor Processing
-
----
-
-### 1. Scalar Processors: The General-Purpose Workhorse
-
-**How CPUs Work (Sequential Processing)**
-- Imagine you're a single worker in a factory. 
-  - You receive one item, 
-  - process it completely, 
-  - then move to the next item.
-
-
----
-
-
-**CPU Architecture:**
-```
-CPU Core 1: [ALU] [Control Unit] [Cache] [Registers]
-CPU Core 2: [ALU] [Control Unit] [Cache] [Registers]
-CPU Core 3: [ALU] [Control Unit] [Cache] [Registers]
-CPU Core 4: [ALU] [Control Unit] [Cache] [Registers]
+def dense_relu(x, W, b):
+    return torch.relu(x @ W + b)
 ```
 
-**Key Features:**
-- **ALU (Arithmetic Logic Unit)**: Processes one or two numbers at a time
-- **Complex Control**: Can handle branches, loops, and different instructions
-- **Sophisticated Cache**: Multiple cache levels (L1, L2, L3) to hide memory latency
-- **Clock Speed**: Modern CPUs run at 3-5 GHz (3-5 billion cycles per second)
+After graph capture:
 
-
----
-
-**Example: Matrix Addition on CPU**
-```python
-# Python/NumPy example - how a CPU might process this
-import numpy as np
-
-# Create two 1024×1024 matrices
-A = np.random.randn(1024, 1024)  # 1 million elements
-B = np.random.randn(1024, 1024)
-
-# Traditional CPU approach (conceptually):
-C = np.zeros((1024, 1024))
-for i in range(1024):          # Outer loop
-    for j in range(1024):      # Inner loop
-        # Process ONE element at a time
-        C[i][j] = A[i][j] + B[i][j]
-        
-# Total operations: 1,048,576 additions
-# At 3 GHz: Could theoretically do 3 billion operations per second
-# But reality: Memory access, cache misses, branch prediction slow it down
+```text
+       x          W
+       └──── MatMul ────┐
+                        ↓
+              Add ←──── b
+                        ↓
+                       ReLU
+                        ↓
+                       out
 ```
 
----
+Nodes are operations. Edges represent tensor values and data dependencies.
 
-**CPU Limitation for AI: The Memory Wall**
-**Matrix Multiplication: C = A × B**
-- 1024×1024 matrices have 1,048,576 elements each
-- Naive algorithm requires ~1 billion multiply-add operations
-- One 3 GHz core doing one multiply-add per cycle: ~0.33 seconds at best
-- A naive triple loop is typically several times slower (seconds) due to:
-  * Memory bandwidth limits (can't feed data fast enough)
-  * Cache misses (B is read column by column, with large strides)
-  * Instruction overhead (loop counters, branches)
+Capture may use source instrumentation, Python bytecode, tracing, or an imported model format.
 
 ---
 
+## Front ends produce different—but related—IRs
 
-**Exercise: Actual Performance:**
-```python
-import time
-import numpy as np
+| Input or framework | Example representation |
+|---|---|
+| PyTorch | FX graph |
+| ONNX model | serialized graph IR |
+| JAX | jaxpr, then StableHLO |
+| TVM | Relax for high-level computation |
+| Loop-level compilation | TensorIR, Linalg, or another loop IR |
 
-# Test with NumPy (which uses optimized C code)
-A = np.random.randn(1024, 1024).astype(np.float32)
-B = np.random.randn(1024, 1024).astype(np.float32)
+These representations are not interchangeable in every detail, but they make operations, types, dependencies, and optimization opportunities explicit.
 
-start = time.time()
-C = np.matmul(A, B)  # NumPy uses optimized BLAS libraries
-cpu_time = time.time() - start
+---
 
-print(f"1024×1024 matrix multiplication on CPU: {cpu_time:.3f} seconds")
-# Typical result: roughly 5-50 ms (optimized, multithreaded BLAS; ~6 ms on a 4-core test machine)
-# A naive triple loop in C takes seconds; in pure Python, minutes
+## Step 2: validate and infer metadata
+
+```text
+MatMul:  (32, 784) × (784, 128) → (32, 128)
+Add:     (32, 128) + (128,)     → (32, 128)
+ReLU:    (32, 128)              → (32, 128)
+```
+
+The compiler propagates:
+
+- shapes or symbolic shape expressions;
+- dtypes and precision requirements;
+- devices and layout information;
+- aliasing or mutation information where relevant.
+
+Errors can be reported before expensive execution or code generation.
+
+---
+
+## Step 3: optimize the graph
+
+Common graph-level passes include:
+
+- **Operator fusion:** combine compatible operations.
+- **Constant folding:** evaluate constant expressions ahead of time.
+- **Dead-code elimination:** remove unused operations.
+- **Layout transformation:** choose a target-friendly tensor layout.
+- **Memory planning:** reuse buffers when lifetimes do not overlap.
+
+For our example:
+
+```text
+Before: MatMul → Add → ReLU
+After:  MatMul with fused bias-and-ReLU epilogue
 ```
 
 ---
 
+## What fusion changes
 
+Without fusion, an implementation may:
 
-### 2. Vector Processors: Doing Many Things at Once
+1. run matrix multiplication and write a temporary;
+2. read the temporary, add bias, and write another temporary;
+3. read that result, apply ReLU, and write the output.
 
-**SIMD (Single Instruction, Multiple Data)**
-Imagine you're now a worker with 8 hands. You can process 8 items simultaneously!
+With fusion, bias and ReLU can be applied while each result is still local to the matrix-multiplication computation.
 
+```text
+Fewer intermediate tensors in memory
+Fewer kernel launches
+Less memory traffic
+```
+
+Exact behavior depends on the backend, operation support, shapes, and target.
 
 ---
 
-**CPU SIMD Extensions:**
-- **SSE** (Streaming SIMD Extensions): 128-bit registers, 4 floats at once
-- **AVX/AVX2** (Advanced Vector Extensions): 256-bit, 8 floats at once
-- **AVX-512**: 512-bit, 16 floats at once (Arm equivalents: NEON, SVE)
+## Why fewer memory accesses matter
+
+A simpler element-wise example makes the traffic visible:
 
 ```python
-# SIMD concept (pseudocode)
-# Instead of:
-for i in range(8):
-    c[i] = a[i] + b[i]
-
-# SIMD does:
-c[0:8] = a[0:8] + b[0:8]  # All 8 additions in ONE instruction
+out = (a + b) * c
 ```
+
+```text
+Unfused:
+  t   = a + b     reads 2n values, writes n
+  out = t * c     reads 2n values, writes n
+                  total: 6n memory accesses
+
+Fused:
+  out = (a + b) * c
+                  total: 4n memory accesses
+```
+
+The temporary `t` need not be written to and reread from memory.
+
+For memory-bound operations, this can matter as much as arithmetic efficiency.
 
 ---
 
-CPUs are general-purpose but limited by sequential processing and memory bottlenecks. For AI workloads, we need parallelism.
+## Fusion still has constraints
+
+A compiler cannot fuse every adjacent operation blindly.
+
+It must consider:
+
+- data dependencies and required evaluation semantics;
+- numerical accuracy and accumulation precision;
+- register or shared-memory pressure;
+- whether the target supports the fused operation;
+- whether fusion actually improves performance.
+
+**Optimization is a correctness-preserving transformation guided by a cost model—not a guarantee of speedup.**
 
 ---
 
-**GPU Architecture: Massive Parallelism**
-Imagine you have 10,000 workers, each doing the same simple task on different data.
+## Step 4: lower graph operations to loops
 
-**GPU vs CPU Architecture:**
-```
-CPU: 4-64 complex cores
-      [Core1] [Core2] [Core3] [Core4]
-        ↓       ↓       ↓       ↓
-    [Shared L3 Cache] → [Main Memory]
+Conceptually, the fused operation becomes:
 
-GPU: 1000s of simple cores organized in groups
-      [SM1: 64 cores] [SM2: 64 cores] ... [SMN: 64 cores]
-           ↓                ↓                     ↓
-      [Shared Memory]  [Shared Memory]    [Shared Memory]
-           ↓                ↓                     ↓
-                  [Global GPU Memory]
+```text
+for each batch row i:
+    for each output column j:
+        acc = 0
+        for k in 0 .. 783:
+            acc += x[i, k] * W[k, j]
+        out[i, j] = max(acc + b[j], 0)
 ```
+
+Lowering exposes decisions hidden by the graph:
+
+- loop order;
+- tile sizes;
+- vectorization and parallelization;
+- buffer placement and reuse;
+- instruction or library-kernel selection.
 
 ---
 
-**GPU Memory Hierarchy:**
+## Tiling improves locality
+
+Instead of reading complete matrices repeatedly, process blocks:
+
+```text
+C tile                 A tiles          B tiles
+┌────────┐           ┌───┬───┬───┐    ┌───┐
+│ compute│  ←─────── │ 0 │ 1 │...│    │ 0 │
+└────────┘           └───┴───┴───┘    ├───┤
+                                       │ 1 │
+                                       └───┘
 ```
-Registers (fastest, per-thread)      <-- Each thread has its own
-     ↓
-Shared Memory (fast, per-block)      <-- Threads in block share
-     ↓
-Global Memory (slow, all threads)    <-- All threads can access
-```
+
+For each tile, the compiler chooses:
+
+- where the tile resides;
+- how many values each thread or lane computes;
+- when synchronization is required;
+- how many times loaded values can be reused.
+
+This connects local optimization and register allocation to modern tensor compilation.
 
 ---
 
-### Example: Vector Addition, From Kernels to One-Liners
+## Step 5: generate target code
 
-One task, `c[i] = a[i] + b[i]` for n = 10 million floats, written at five levels:
+| Target | Possible output or lowering path |
+|---|---|
+| CPU | C++/LLVM IR, vector instructions, library calls |
+| NVIDIA GPU | CUDA, PTX, or generated Triton kernels |
+| Apple GPU | Metal shaders |
+| TPU | XLA lowering to TPU executables |
+| Other accelerator | target-specific backend and runtime calls |
 
-| Level | Code | Who decides the parallelism? |
-|-------|------|------------------------------|
-| 1 | C loop on the CPU | no parallelism (maybe SIMD by the C compiler) |
-| 2 | CUDA C kernel | you, by hand |
-| 3 | Python kernels: Numba, CuPy `RawKernel` | you, by hand, from Python |
-| 4 | Triton kernel | you choose blocks; the Triton compiler handles threads |
-| 5 | Array libraries: NumPy, CuPy, PyTorch | the library |
-
-Then we see what an AI compiler adds on top: **fusion**.
+A complete implementation also handles memory allocation, data copies, kernel launches, and error handling.
 
 ---
 
-**Level 1: C on the CPU**
+## Conceptual CPU implementation
+
+```cpp
+for (int i = 0; i < M; ++i) {
+    for (int j = 0; j < N; ++j) {
+        float acc = 0.0f;
+        for (int k = 0; k < K; ++k)
+            acc += x[i*K + k] * W[k*N + j];
+        out[i*N + j] = std::max(acc + b[j], 0.0f);
+    }
+}
+```
+
+A real compiler may:
+
+- tile the loops for caches;
+- vectorize an appropriate loop;
+- parallelize independent output blocks;
+- call an optimized matrix-multiplication library with a fused epilogue.
+
+---
+
+## Conceptual GPU implementation
+
+```cuda
+int row = blockIdx.y * blockDim.y + threadIdx.y;
+int col = blockIdx.x * blockDim.x + threadIdx.x;
+
+if (row < M && col < N) {
+    float acc = 0.0f;
+    for (int k = 0; k < K; ++k)
+        acc += x[row*K + k] * W[k*N + col];
+    out[row*N + col] = fmaxf(acc + b[col], 0.0f);
+}
+```
+
+This sketch assigns one thread per output element.
+
+A production implementation would also consider tiling, shared memory, vector loads, and specialized matrix instructions.
+
+---
+
+## What is reusable, and what is target-specific?
+
+| Target-independent or partly reusable | Usually target-specific |
+|---|---|
+| Graph dependencies | SIMD width or thread mapping |
+| Shape and dtype inference | tile sizes and memory placement |
+| Algebraic simplification | instruction selection |
+| Some fusion opportunities | kernel-launch configuration |
+| Buffer-lifetime analysis | final allocation and copies |
+
+AI-compiler infrastructure combines reusable passes with replaceable target backends.
+
+---
+
+## The complete example, end to end
+
+```text
+Python: relu(x @ W + b)
+          ↓ capture
+Graph:  MatMul → Add → ReLU
+          ↓ validation
+Types:  (32,784), (784,128), (128,) → (32,128)
+          ↓ fusion
+Graph:  MatMul + fused bias/ReLU epilogue
+          ↓ lowering
+Loops:  tiled and parallelized index computations
+          ↓ code generation
+Code:   CPU kernel, GPU kernel, or accelerator executable
+```
+
+Each stage preserves the intended computation while making different implementation decisions explicit.
+
+---
+
+<!-- _class: lead -->
+
+# Demonstration
+## From a loop to a compiled kernel
+
+A second small example isolates the programming-model differences.
+
+---
+
+## One operation, several abstraction levels
+
+We use vector addition:
+
+```text
+c[i] = a[i] + b[i]
+```
+
+| Level | You specify | The tool decides |
+|---|---|---|
+| C loop | every loop iteration | optional compiler vectorization |
+| CUDA C | one thread's work and launch grid | hardware scheduling |
+| Triton | one block's vector operations | threads and low-level mapping |
+| PyTorch | a whole-array expression | kernel selection |
+| `torch.compile` | the original Python function | capture, fusion, and generated kernels |
+
+Numba and CuPy `RawKernel` versions are included in the appendix.
+
+---
+
+## From a CPU loop to a GPU thread
+
+<div class="columns">
+<div>
+
+**C loop**
 
 ```c
-void vadd(const float *a, const float *b, float *c, int n) {
-    for (int i = 0; i < n; i++)      // one element per iteration
-        c[i] = a[i] + b[i];
-}
+for (int i = 0; i < n; ++i)
+    c[i] = a[i] + b[i];
 ```
-- One core handles the elements one after another
-- At `-O3` the C compiler vectorizes this loop: 4 floats per SSE instruction, 8 with `-mavx2` (SIMD slide)
-- GCC even adds a run-time check that `c` does not overlap `a` or `b` (aliasing), so the vector version stays correct
-- The loop counter `i` decides which element is processed
 
----
+One loop induction variable identifies the work.
 
-**Level 2: CUDA C, the Kernel**
+</div>
+<div>
 
-The loop disappears: every GPU thread handles **one** value of `i`.
+**CUDA kernel**
+
 ```cuda
-__global__ void vadd(const float *a, const float *b, float *c, int n) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;   // this thread's global index
-    if (i < n)                                       // the last block may be partial
-        c[i] = a[i] + b[i];
-}
+int i = blockIdx.x * blockDim.x
+      + threadIdx.x;
+if (i < n)
+    c[i] = a[i] + b[i];
 ```
-```
-blockDim.x = 256      block 0              block 1              block 2
-threads:          [t0  t1 ... t255]   [t0  t1 ... t255]   [t0  t1 ... t255]  ...
-i:                  0   1 ...  255     256 257 ... 511     512 513 ... 767
-```
-- `__global__`: a function that runs on the GPU and is launched from the CPU
-- `blockIdx`, `blockDim`, `threadIdx`: built-in variables, different in each thread
+
+Each thread handles one index; the host launches a grid of blocks.
+
+</div>
+</div>
+
+The CUDA version also requires allocation, copies, launch configuration, synchronization where needed, and cleanup.
 
 ---
 
-**Level 2: CUDA C, the Host Code**
+## Triton: block-level operations
 
-Step 1: allocate GPU memory and copy the inputs over.
-```cuda
-int main(void) {
-    int n = 10000000;  size_t bytes = n * sizeof(float);
-    float *a = (float *)malloc(bytes), *b = (float *)malloc(bytes), *c = (float *)malloc(bytes);
-    /* ... fill a and b ... */
-    float *d_a, *d_b, *d_c;                                // device (GPU) pointers
-    cudaMalloc(&d_a, bytes); cudaMalloc(&d_b, bytes); cudaMalloc(&d_c, bytes);
-    cudaMemcpy(d_a, a, bytes, cudaMemcpyHostToDevice);     // CPU → GPU
-    cudaMemcpy(d_b, b, bytes, cudaMemcpyHostToDevice);
-```
-
----
-
-**Level 2: CUDA C, the Host Code (continued)**
-
-Step 2: launch the kernel, copy the result back, free memory.
-```cuda
-    int threads = 256;
-    int blocks  = (n + threads - 1) / threads;             // round up: 39063 blocks
-    vadd<<<blocks, threads>>>(d_a, d_b, d_c, n);           // launch the kernel
-
-    cudaMemcpy(c, d_c, bytes, cudaMemcpyDeviceToHost);     // GPU → CPU
-    cudaFree(d_a); cudaFree(d_b); cudaFree(d_c);
-    free(a); free(b); free(c);
-    return 0;
-}
-```
-Build and run: `nvcc vadd.cu -o vadd && ./vadd`. Most of the code moves data: CPU and GPU have separate memories.
-
----
-
-**Level 3a: A Python Kernel with Numba**
-
-The same kernel written in Python; Numba compiles it for the GPU on the first call.
 ```python
-import numpy as np
+@triton.jit
+def vadd(a, b, c, n, BLOCK: tl.constexpr):
+    pid = tl.program_id(0)
+    offs = pid * BLOCK + tl.arange(0, BLOCK)
+    mask = offs < n
+    av = tl.load(a + offs, mask=mask)
+    bv = tl.load(b + offs, mask=mask)
+    tl.store(c + offs, av + bv, mask=mask)
+```
+
+- `pid` identifies a program instance.
+- `offs` contains a block of indices.
+- The Triton compiler handles lower-level thread mapping and code generation.
+
+TorchInductor generates Triton kernels for many supported GPU computations.
+
+---
+
+## PyTorch and `torch.compile`
+
+```python
+def f(a, b, c):
+    return (a + b) * c
+
+compiled_f = torch.compile(f)
+out = compiled_f(a, b, c)
+```
+
+Possible compilation path:
+
+```text
+Python function
+   ↓ TorchDynamo graph capture
+FX graph
+   ↓ TorchInductor
+Triton kernels for supported GPU targets
+or C++/OpenMP-style code for CPUs
+```
+
+Graph capture can fall back to ordinary Python execution when unsupported Python behavior is encountered.
+
+---
+
+## Measure carefully
+
+```python
+compiled_f(a, b, c)       # warm-up: first call includes compilation
+# Additional warm-ups may be needed for caches and autotuning.
+```
+
+When comparing implementations:
+
+- use identical inputs, dtypes, and devices;
+- separate compilation time from steady-state execution;
+- warm up before timing;
+- synchronize asynchronous GPU work before stopping the clock;
+- report whether host-to-device copies are included;
+- repeat measurements and report variability.
+
+**A small kernel may be dominated by launch or compilation overhead.**
+
+---
+
+## What changed between the levels?
+
+| Abstraction | Main benefit | Main responsibility left to you |
+|---|---|---|
+| C loop | direct control and portability | algorithm and loop structure |
+| CUDA C | detailed GPU control | grid, memory, copies, synchronization |
+| Triton | productive custom GPU kernels | block structure and algorithm |
+| Array library | simplest whole-array code | choosing arrays, dtypes, and devices |
+| AI compiler | automatic fusion and target code | providing capturable code and valid metadata |
+
+Higher abstraction reduces some work; it does not eliminate performance reasoning.
+
+---
+
+<!-- _class: lead -->
+
+# Part 4
+## Frameworks and compiler ecosystem
+
+Where do the tools implement these ideas?
+
+---
+
+## Framework compilation paths
+
+| Framework | Simplified compilation path |
+|---|---|
+| PyTorch | TorchDynamo → FX graph → TorchInductor → Triton or CPU code |
+| JAX | Python function → jaxpr → StableHLO → XLA → CPU/GPU/TPU |
+| TensorFlow | `tf.function` graph → optional XLA; LiteRT conversion for supported edge deployment |
+
+All three separate the user-facing program from lower-level implementation decisions.
+
+The exact pipeline depends on the operation, capture mechanism, target, and deployment path.
+
+---
+
+## Major tools, compared by role
+
+| Tool | Primary role | Useful distinction |
+|---|---|---|
+| **PyTorch `torch.compile`** | framework-integrated compilation | small source change; graph capture and generated kernels |
+| **XLA** | compiler used by JAX and other front ends | StableHLO input; CPU/GPU/TPU backends |
+| **TVM** | end-to-end model and tensor compilation | Relax, TensorIR, tuning, multiple targets |
+| **MLIR** | infrastructure for building compilers | reusable dialects at several abstraction levels |
+| **TensorRT** | NVIDIA inference optimization | target-specific fusion, precision, and kernel selection |
+
+**MLIR is infrastructure, not a single end-to-end AI compiler.**
+
+---
+
+## TVM as an example pipeline
+
+```text
+Framework model or tensor function
+             ↓
+       Relax high-level IR
+             ↓
+  Graph and tensor optimizations
+             ↓
+       TensorIR loop-level IR
+             ↓
+ Scheduling and optional MetaSchedule tuning
+             ↓
+  LLVM / CUDA / Metal / Vulkan / other targets
+             ↓
+       Deployable module and runtime
+```
+
+The important lesson is not the product names: it is the succession of **representations and lowering decisions**.
+
+---
+
+## Choosing a tool
+
+| If your goal is… | A reasonable starting point |
+|---|---|
+| compile an existing PyTorch model | `torch.compile` |
+| compile a pure JAX function | `jax.jit` and XLA |
+| study graph-to-loop lowering | TVM Relax and TensorIR |
+| build a new compiler IR or pipeline | MLIR |
+| optimize supported NVIDIA inference workloads | TensorRT |
+| deploy to mobile or edge | the relevant LiteRT, Core ML, TVM, or vendor flow |
+
+Portability and performance depend on supported operators, shapes, precision, and target backends.
+
+---
+
+## Concepts you already know
+
+| Earlier course concept | AI-compiler connection |
+|---|---|
+| Compiler front end | model capture or graph import |
+| Semantic analysis | shape, dtype, and device validation |
+| Intermediate representations | FX, StableHLO, Relax, TensorIR, Linalg |
+| Optimization passes | fusion, folding, layout and loop transformations |
+| Dataflow and liveness | tensor-buffer reuse and memory planning |
+| Instruction selection | kernel and hardware-instruction selection |
+| Register allocation | low-level register and local-memory assignment |
+| Code generation | CPU, GPU, and accelerator executables |
+| Runtime systems | allocation, copies, launches, and execution |
+
+The analogy is strongest at the level of **compiler architecture**, not as a claim that every phase is identical.
+
+---
+
+## Exit ticket
+
+Use `out = relu(x @ W + b)`:
+
+1. If `x` is `(64, 256)` and `W` is `(256, 512)`, what is the output shape?
+2. Name one graph-level optimization and explain its benefit.
+3. Name one lowering decision that depends on the target.
+4. Why might a compiled small workload show little or no speedup?
+
+---
+
+## Summary
+
+An AI compiler connects a tensor program to a hardware target through successive representations:
+
+```text
+capture → validate → optimize → lower → generate → execute
+```
+
+To reason about an AI compiler, ask:
+
+- What is the current IR?
+- What metadata is known?
+- Which transformation is being performed?
+- What proves it correct?
+- Which target constraint drives the decision?
+- How is performance measured?
+
+**Further learning:** `torch.compile`, JAX/XLA, Apache TVM, MLIR, Triton, and TensorRT documentation.
+
+---
+
+<!-- _class: lead -->
+
+# Optional hands-on lab
+## Inspect, compile, and measure
+
+The core lecture ends here. The following activities can be done in class or as homework.
+
+---
+
+## Lab goals and setup
+
+You will:
+
+1. Predict tensor shapes and dtypes.
+2. Distinguish views from copies.
+3. Compare eager and compiled execution.
+4. Inspect generated code when the installed version supports it.
+5. Measure performance without including compilation by accident.
+
+```bash
+python -m pip install torch
+```
+
+Use a CPU if no GPU is available. Record your PyTorch version, device, and relevant compiler logs.
+
+---
+
+## Lab 1 — Shape and dtype inference
+
+Predict each result **before** running the code:
+
+```python
+import torch
+
+x = torch.randn(32, 784)
+W = torch.randn(784, 128)
+b = torch.randn(128)
+
+z = x @ W
+out = torch.relu(z + b)
+
+print(z.shape, out.shape, out.dtype)
+```
+
+Then try `b = torch.randn(32, 1)` and `b = torch.randn(127)`.
+
+**Explain:** Which cases broadcast successfully? Which one fails, and where should a compiler report the error?
+
+---
+
+## Lab 1 — Extension: dtype propagation
+
+```python
+x16 = x.half()
+W16 = W.half()
+b16 = b.half()
+out16 = torch.relu(x16 @ W16 + b16)
+print(out16.dtype)
+```
+
+Questions:
+
+- What output dtype do you observe on your device?
+- Does every backend support the same operation and dtype combination?
+- Why might a compiler use higher-precision accumulation internally?
+
+Do not generalize from one result: dtype support and accumulation behavior are implementation- and target-dependent.
+
+---
+
+## Lab 2 — View or copy?
+
+```python
+a = torch.arange(12, dtype=torch.float32).reshape(3, 4)
+b = a.t()
+c = b.reshape(12)
+
+print(a.shape, a.stride(), a.is_contiguous())
+print(b.shape, b.stride(), b.is_contiguous())
+print(c.shape, c.stride())
+print(c._base is not None)  # diagnostic aid, not a general copy test
+```
+
+Inspect the values and metadata. Explain why reshaping `b` may require different handling from reshaping `a`.
+
+**Compiler connection:** a backend may need a copy, a different loop nest, or a layout transformation to preserve semantics.
+
+---
+
+## Lab 3 — Compile the running example
+
+```python
+import torch
+
+def dense_relu(x, W, b):
+    return torch.relu(x @ W + b)
+
+compiled = torch.compile(dense_relu)
+
+x = torch.randn(32, 784)
+W = torch.randn(784, 128)
+b = torch.randn(128)
+
+expected = dense_relu(x, W, b)
+actual = compiled(x, W, b)  # includes compilation on this call
+torch.testing.assert_close(actual, expected)
+```
+
+Record what happens on the first call and on later calls with the same input metadata.
+
+---
+
+## Lab 3 — Inspect capture and generated code
+
+Run the script in a fresh process:
+
+```bash
+TORCH_LOGS=output_code python lab_dense.py
+```
+
+If your version exposes different log options, use its local `torch._logging` documentation.
+
+Look for:
+
+- the captured operations;
+- fused operations or generated kernels;
+- assumptions about shapes, dtypes, devices, and layouts;
+- CPU or GPU code emitted for your target.
+
+Generated output varies by PyTorch version, backend, and hardware. Do not expect one canonical listing.
+
+---
+
+## Lab 4 — Change one assumption
+
+Run the compiled function again with each variation separately:
+
+```python
+# Different batch size
+x2 = torch.randn(64, 784)
+y2 = compiled(x2, W, b)
+
+# Different dtype
+y3 = compiled(x.half(), W.half(), b.half())
+```
+
+Questions:
+
+1. Does the output remain correct?
+2. Do the logs indicate recompilation or another specialization?
+3. Which metadata changed?
+4. Why is dynamic-shape support useful even when specialization can improve optimization?
+
+Exact recompilation behavior depends on the framework version and configuration.
+
+---
+
+## Lab 5 — Measure steady-state execution
+
+```python
+import time
+import torch
+
+def timed_call(fn, *args):
+    if args[0].is_cuda:
+        torch.cuda.synchronize()
+    t0 = time.perf_counter()
+    fn(*args)
+    if args[0].is_cuda:
+        torch.cuda.synchronize()
+    return time.perf_counter() - t0
+
+compiled(x, W, b)  # compile and warm up before measured trials
+for _ in range(10):
+    dense_relu(x, W, b)
+    compiled(x, W, b)
+
+eager = [timed_call(dense_relu, x, W, b) for _ in range(30)]
+fast  = [timed_call(compiled, x, W, b) for _ in range(30)]
+```
+
+Report medians and variability; do not select only the fastest trial.
+
+---
+
+## Lab 5 — Interpret the result
+
+Your compiled version may be faster, slower, or nearly unchanged.
+
+Consider:
+
+- Was compilation included anywhere in the comparison?
+- Did both paths perform the same computation?
+- Were the inputs, dtypes, devices, and outputs equivalent?
+- Were GPU operations synchronized?
+- Is the workload too small to amortize call and launch overheads?
+- Did either measurement include memory allocation or host/device copies?
+
+**A benchmark tests a complete execution path, not just an isolated arithmetic kernel.**
+
+---
+
+## Optional extension — JAX compilation path
+
+```python
+import jax
+import jax.numpy as jnp
+
+def dense_relu(x, W, b):
+    return jnp.maximum(x @ W + b, 0)
+
+compiled = jax.jit(dense_relu)
+
+x = jnp.ones((32, 784), dtype=jnp.float32)
+W = jnp.ones((784, 128), dtype=jnp.float32)
+b = jnp.ones((128,), dtype=jnp.float32)
+
+expected = dense_relu(x, W, b)
+actual = compiled(x, W, b).block_until_ready()
+```
+
+Inspect `jax.make_jaxpr(dense_relu)(x, W, b)` and compare its role with graph capture in PyTorch.
+
+---
+
+## Lab report prompts
+
+Write a short report with:
+
+1. Your software versions and hardware target.
+2. Shape/broadcasting predictions and explanations.
+3. Evidence for the view/copy exercise.
+4. Correctness checks for eager and compiled execution.
+5. A small excerpt or description of captured or generated code.
+6. A timing table with methodology and variability.
+7. One optimization you can identify and one you cannot establish from the evidence.
+
+The goal is to connect observations to compiler stages, not to promise a particular speedup.
+
+---
+
+<!-- _class: lead -->
+
+# Appendix
+## Extra examples and implementation detail
+
+Use these slides for questions, review, or a second lecture.
+
+---
+
+## A1. Common tensor-operation families
+
+| Family | Examples | Typical compiler concern |
+|---|---|---|
+| Element-wise | add, multiply, ReLU | fusion, vectorization, launch overhead |
+| Reduction | sum, max, norm | accumulation order, partial results, synchronization |
+| Data movement | reshape, transpose, concat | metadata-only view versus physical copy |
+| Contraction | matmul, convolution | tiling, reuse, precision, specialized instructions |
+| Control/data dependent | sort, indexing, data-dependent shapes | capture limits, dynamic behavior, runtime support |
+
+This classification is descriptive: one operation can combine several concerns.
+
+---
+
+## A2. Element-wise fusion
+
+```python
+t = a + b
+out = t * c
+```
+
+An unfused implementation may materialize `t`. A fused loop can compute each output directly:
+
+```c
+for (int i = 0; i < n; ++i)
+    out[i] = (a[i] + b[i]) * c[i];
+```
+
+For large one-dimensional arrays, ignoring allocation and cache effects:
+
+| Version | Array reads | Array writes | Total element accesses |
+|---|---:|---:|---:|
+| Unfused | `4n` | `2n` | `6n` |
+| Fused | `3n` | `n` | `4n` |
+
+This is a memory-traffic model, not a guaranteed runtime ratio.
+
+---
+
+## A3. Why reductions need a different strategy
+
+```python
+y = x.sum(axis=1)  # x: (M, N), y: (M,)
+```
+
+Each output depends on many inputs. A compiler must choose:
+
+- which loop or threads perform partial reductions;
+- where partial values are stored;
+- how partial results are combined;
+- how accumulation precision and ordering are handled.
+
+For floating-point inputs, changing association can change rounding. A transformed result may be numerically close without being bitwise identical.
+
+---
+
+## A4. Convolution as nested loops
+
+For a simplified 2-D cross-correlation layer:
+
+```text
+out[n, co, y, x] = bias[co] + Σci Σky Σkx
+    input[n, ci, y*sy + ky*dy - py,
+                 x*sx + kx*dx - px] * weight[co, ci, ky, kx]
+```
+
+Valid iterations must also satisfy the input bounds.
+
+Compiler choices include loop order, tiling, layout, reuse, padding strategy, and whether to select a specialized library or generated kernel.
+
+**Framework “convolution” APIs often implement cross-correlation without flipping the kernel; check the operation’s definition.**
+
+---
+
+## A5. Reshape is not always free
+
+```python
+a = torch.arange(12).reshape(3, 4)  # contiguous
+b = a.t()                          # shape (4, 3); non-contiguous
+c = b.reshape(12)                  # may require a copy
+```
+
+A reshape may be implemented by:
+
+- changing metadata only, when compatible strides exist;
+- inserting a physical copy;
+- folding movement into surrounding address calculations;
+- using a less direct access pattern in later loops.
+
+The compiler must preserve the **logical indexing semantics**, regardless of the physical layout.
+
+---
+
+## A6. Static and dynamic shapes
+
+| Shape information | Possible benefit | Possible cost |
+|---|---|---|
+| Fully static | constant folding, fixed trip counts, static allocation | less flexibility across inputs |
+| Partly dynamic | some specialization with symbolic dimensions | runtime checks and more general code |
+| Highly dynamic | broad input support | fewer assumptions and potentially more guards |
+
+A compiled callable may specialize for observed metadata and recompile or dispatch when a guard fails.
+
+Dynamic-shape support is a pipeline property, not simply a single `dynamic=True` switch shared by every tool.
+
+---
+
+## A7. Layout affects both loops and interfaces
+
+For a 2-D logical tensor, physical order may favor different traversals:
+
+```text
+Row-major:   adjacent columns are usually contiguous
+Column-major: adjacent rows are usually contiguous
+Blocked:     small tiles are stored in a target-friendly arrangement
+```
+
+A layout change can improve one kernel but require conversions at its boundaries.
+
+The compiler should optimize the **whole graph**, including conversions, rather than maximize one operation in isolation.
+
+---
+
+## A8. Numba CUDA: explicit thread-level vector add
+
+```python
 from numba import cuda
 
 @cuda.jit
 def vadd(a, b, c):
-    i = cuda.grid(1)          # = blockIdx.x * blockDim.x + threadIdx.x
+    i = cuda.grid(1)
     if i < c.size:
         c[i] = a[i] + b[i]
-```
-- `@cuda.jit` marks a GPU kernel; the body is the work of **one thread**
-- `cuda.grid(1)` gives the same global index as in CUDA C
-
----
-
-**Level 3a: Launching the Numba Kernel**
-```python
-n = 10_000_000
-a = np.random.rand(n).astype(np.float32)
-b = np.random.rand(n).astype(np.float32)
-d_a, d_b = cuda.to_device(a), cuda.to_device(b)    # CPU → GPU
-d_c = cuda.device_array_like(a)
 
 threads = 256
 blocks = (n + threads - 1) // threads
-vadd[blocks, threads](d_a, d_b, d_c)                # launch: [grid, block]
-c = d_c.copy_to_host()                              # GPU → CPU
-assert np.allclose(c, a + b)
+vadd[blocks, threads](a, b, c)
 ```
+
+You choose the grid and thread mapping; Numba lowers the decorated kernel for CUDA.
+
+This example assumes CUDA-compatible one-dimensional arrays and an installed Numba CUDA environment.
 
 ---
 
-**How Numba Compiles the Kernel**
+## A9. CuPy RawKernel: CUDA source from Python
 
-```
-Python bytecode → Numba IR (typed, SSA) → LLVM IR → NVVM → PTX (NVIDIA GPU assembly)
-```
-- Types are inferred from the arguments at the first call (`float32` arrays here): a JIT compiler
-- Same pipeline as our course: front end, typed IR, LLVM back end
-- NVIDIA now maintains the CUDA target as the `numba-cuda` package
-- No GPU? `NUMBA_ENABLE_CUDASIM=1` runs kernels in a slow simulator (use a small `n`)
-
----
-
-**Level 3b: CUDA C Inside Python with CuPy**
-
-CuPy compiles a CUDA C string at run time (with NVRTC) and launches it from Python:
 ```python
-import cupy as cp
-
 vadd = cp.RawKernel(r'''
 extern "C" __global__
-void vadd(const float *a, const float *b, float *c, int n) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
+void vadd(const float* a, const float* b, float* c, int n) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i < n) c[i] = a[i] + b[i];
 }
 ''', 'vadd')
-```
-- The string is exactly the CUDA C kernel from Level 2 (`extern "C"` keeps its name unmangled)
 
----
-
-**Level 3b: Launching the CuPy Kernel**
-```python
-n = 10_000_000
-a = cp.random.rand(n, dtype=cp.float32)      # created directly in GPU memory
-b = cp.random.rand(n, dtype=cp.float32)
-c = cp.empty_like(a)
 threads = 256
 blocks = (n + threads - 1) // threads
-vadd((blocks,), (threads,), (a, b, c, cp.int32(n)))   # (grid, block, arguments)
-```
-- The kernel source is compiled once and cached; CuPy arrays are passed as device pointers
-
----
-
-**Level 4: A Triton Kernel (Block-Level)**
-
-```python
-import torch, triton
-import triton.language as tl
-
-@triton.jit
-def vadd_kernel(a_ptr, b_ptr, c_ptr, n, BLOCK: tl.constexpr):
-    pid = tl.program_id(0)                       # which block am I?
-    offs = pid * BLOCK + tl.arange(0, BLOCK)     # a whole vector of indices
-    mask = offs < n                              # same role as `if (i < n)`
-    a = tl.load(a_ptr + offs, mask=mask)
-    b = tl.load(b_ptr + offs, mask=mask)
-    tl.store(c_ptr + offs, a + b, mask=mask)
-```
-- You write the work of **one block** with vector operations (`offs` holds 1024 indices)
-- The Triton compiler decides threads, vector loads and register use
-
----
-
-**Level 4: Launching the Triton Kernel**
-```python
-n = 10_000_000
-a = torch.rand(n, device="cuda")
-b = torch.rand(n, device="cuda")
-c = torch.empty_like(a)
-grid = (triton.cdiv(n, 1024),)                   # number of blocks
-vadd_kernel[grid](a, b, c, n, BLOCK=1024)
-```
-- Triton is what `torch.compile` generates for GPUs
-- No GPU? `TRITON_INTERPRET=1` runs the kernel on CPU tensors
-
----
-
-**Level 5: Array Libraries, No Kernel at All**
-
-```python
-import numpy as np                           # CPU
-a = np.random.rand(10_000_000).astype(np.float32)
-b = np.random.rand(10_000_000).astype(np.float32)
-c = a + b                                    # the loop runs in compiled C, with SIMD
-```
-```python
-import cupy as cp                            # NVIDIA GPU, NumPy-compatible API
-a_gpu, b_gpu = cp.asarray(a), cp.asarray(b)  # copy CPU → GPU
-c_gpu = a_gpu + b_gpu                        # launches a ready-made element-wise kernel
-c = cp.asnumpy(c_gpu)                        # copy GPU → CPU
+vadd((blocks,), (threads,), (a, b, c, n))
 ```
 
----
-
-**Level 5: Array Libraries (continued)**
-```python
-import torch                                 # CPU, NVIDIA/AMD GPU, Apple GPU, ...
-device = "cuda" if torch.cuda.is_available() else "cpu"
-a_t = torch.from_numpy(a).to(device)
-b_t = torch.from_numpy(b).to(device)
-c_t = a_t + b_t                              # the same line on every device
-```
-- NumPy, CuPy and PyTorch share the same array model: shape, dtype, strides (tensor slides)
-- The library picks a precompiled kernel for each operation, one operation at a time
+CuPy manages the array/runtime interface; the kernel body and launch configuration remain explicit.
 
 ---
 
-**Measuring It: CPU vs GPU in PyTorch**
+## A10. Systolic-array intuition
 
-```python
-import torch, time
-a, b = torch.randn(10_000_000), torch.randn(10_000_000)
+A systolic array is a regular network of processing elements that pass data to neighbors on successive cycles.
 
-start = time.perf_counter()
-c = a + b
-cpu_time = time.perf_counter() - start
+For matrix multiplication, a mapping may arrange for:
 
-a_gpu, b_gpu = a.cuda(), b.cuda()
-_ = a_gpu + b_gpu                 # warm-up: the first CUDA call pays one-time setup costs
-torch.cuda.synchronize()
-start = time.perf_counter()
-c_gpu = a_gpu + b_gpu
-torch.cuda.synchronize()          # kernels run asynchronously: wait before stopping the clock
-gpu_time = time.perf_counter() - start
-print(f"CPU {cpu_time*1e3:.2f} ms, GPU {gpu_time*1e3:.2f} ms")
+- input values to move through the array;
+- partial sums or weights to move or remain resident, depending on the dataflow;
+- many multiply-accumulate operations to proceed in a pipelined fashion.
+
+Compiler concerns include tiling the computation to the array, packing data into the required layout, and coordinating input/output movement.
+
+The array does not remove memory costs; it changes how reuse and data movement are organized.
+
+---
+
+## A11. Autotuning is a search over legal choices
+
+```text
+Candidate loop orders, tile sizes, layouts, unroll factors, ...
+                         ↓
+              Generate and validate variants
+                         ↓
+             Measure on a representative target
+                         ↓
+               Select a candidate for deployment
 ```
 
----
-
-**What the Measurement Shows**
-
-- Vector add is **memory-bound**: 3 memory accesses per addition, so the speedup follows memory bandwidth
-- Compute-heavy work (matmul, convolution) gains much more on a GPU (often 10-100×)
-- Copying to the GPU (`.cuda()`) can cost more than the addition itself
-
----
-
-**What Changed Between the Levels?**
-
-| Level | You write | Parallelism decided by | Data movement |
-|-------|-----------|------------------------|---------------|
-| C loop | the loop | nobody (or the C compiler's SIMD) | none |
-| CUDA C, Numba, CuPy `RawKernel` | one thread's work | you (grid, block) | you (`cudaMemcpy`, `to_device`) |
-| Triton | one block's work | the Triton compiler | framework tensors |
-| NumPy, CuPy, PyTorch | a whole-array expression | the library | you pick the device |
-
-**Higher level = more productive, less control.** An AI compiler tries to give the top level the speed of hand-written kernels.
-
----
-
-**Where the AI Compiler Comes In: Fusion**
-
-```python
-def f(a, b, c):
-    return (a + b) * c        # plain PyTorch: 2 kernels and 1 temporary tensor
-f_fast = torch.compile(f)     # one fused kernel
-```
-```
-Eager:     kernel 1:  t[i]   = a[i] + b[i]        reads 2n, writes n
-           kernel 2:  out[i] = t[i] * c[i]        reads 2n, writes n   → 6n memory accesses
-Compiled:  kernel:    out[i] = (a[i] + b[i]) * c[i]                    → 4n memory accesses
-```
-- Element-wise operations are memory-bound, so fewer memory accesses means faster
-- The temporary `t` never exists in memory: like removing temporaries in local optimization
-
----
-
-**What `torch.compile` Actually Generated (CPU, 1000-element inputs, simplified)**
-
-Run with `TORCH_LOGS=output_code` to see it:
-```cpp
-extern "C" void kernel(const float* in_ptr0, const float* in_ptr1,
-                       const float* in_ptr2, float* out_ptr0) {
-    for (int64_t x0 = 0; x0 < 992; x0 += 16) {
-        auto tmp0 = Vectorized<float>::loadu(in_ptr0 + x0, 16);   // a
-        auto tmp1 = Vectorized<float>::loadu(in_ptr1 + x0, 16);   // b
-        auto tmp3 = Vectorized<float>::loadu(in_ptr2 + x0, 16);   // c
-        auto tmp2 = tmp0 + tmp1;
-        auto tmp4 = tmp2 * tmp3;
-        tmp4.store(out_ptr0 + x0);
-    }
-    // the last 8 elements: the same body with 8-wide vectors
-}
-```
-- One loop, SIMD vectors of 16 floats, `tmp2` stays in a register
-- On a GPU, TorchInductor emits the same fused computation as a Triton kernel (Level 4)
-
----
-
-**Why GPUs Excel at Matrix Multiplication:**
-
-Matrix multiplication pattern
-```python
-For each output element C[i][j]:
-  C[i][j] = sum(A[i][k] * B[k][j] for k in range(N))
-```
-GPU can compute MANY output elements in parallel:
-```
-Thread 1: Compute C[0][0]
-Thread 2: Compute C[0][1]
-Thread 3: Compute C[0][2]
-...
-Thread 1,048,576: Compute C[1023][1023]
-```
-ALL compute simultaneously!
-
-
----
-
-GPUs provide massive parallelism but are still general-purpose. The next step is specialization for tensor operations.
-
----
-
-### 3. Tensor Processors: Specialized for AI
-
-**The Matrix Multiplication Unit (Systolic Array)**
-- Imagine a factory assembly line specifically designed for matrix multiplication. 
-- Data flows through in a rhythmic pattern.
-
-
----
-
-**Google TPU Architecture:**
-```
-Input:     A matrix      B matrix
-              ↓             ↓
-        [Systolic Array: 256×256 MAC units]
-              ↓
-        [Accumulators]
-              ↓
-        [Activation Unit]
-              ↓
-        Output: C matrix
-```
-
----
-
-**How a Systolic Array Works (2×2 example, weights stay in the cells):**
-```
-Each cell holds one weight b[k][j]. Per clock a cell:
-  (1) multiplies the activation arriving from the left by its weight,
-  (2) adds the partial sum arriving from above,
-  (3) passes the activation right and the new sum down.
-
-              col 0          col 1
-row 0 (k=0):  [ b00 ] ----→  [ b01 ] ----→
-                ↓              ↓
-row 1 (k=1):  [ b10 ] ----→  [ b11 ] ----→
-                ↓              ↓
-              c_i0           c_i1
-```
-
----
-
-**Systolic Array: Step by Step**
-```
-Row i of A streams in from the left, skewed by one clock per row:
-  t=0: a_i0 meets b00  →  sum = a_i0*b00
-  t=1: a_i0 meets b01  →  sum = a_i0*b01      (column 1, row 0)
-       a_i1 meets b10  →  sum = a_i0*b00 + a_i1*b10 = C[i][0]  ✓ leaves column 0
-  t=2: a_i1 meets b11  →  sum = a_i0*b01 + a_i1*b11 = C[i][1]  ✓ leaves column 1
-```
-- Each value is read from memory once and reused by many cells, which saves memory bandwidth
-- A TPU applies the same idea to a 256×256 grid (65,536 multiply-accumulate units)
-
----
-
-**NVIDIA Tensor Cores: Mixed-Precision Power**
-
-- Tensor Cores compute: D = A × B + C
-  - Where A, B, C, D are small matrices (like 4×4 or 16×16)
-
-- Regular GPU core (CUDA core): 1 FP32 multiply-add per cycle
-- Tensor Core: a whole small matrix multiply-accumulate per cycle (FP16/BF16 inputs, FP32 accumulate)
-
-Example: A100 GPU has 432 Tensor Cores
- - Each can do 256 FP16 multiply-adds per cycle (a V100 Tensor Core: 64)
- - Total: 432 × 256 = 110,592 multiply-adds per cycle
- - At ~1.4 GHz and 2 FLOPs per multiply-add: ≈ 312 TFLOPS (dense FP16)
-
-
----
-
-**Performance Comparison Example**
-
-**Matrix Multiplication Performance (1024×1024)**
-
-A 1024×1024 matmul needs 2 × 1024³ ≈ 2.15 GFLOP (one multiply and one add per term).
-
-| Hardware | Peak throughput | Ideal time for one matmul (2.15 GFLOP ÷ peak) | Power |
-|----------|-----------------|-----------------------------------------------|-------|
-| **CPU (Intel i9)** | ~1 TFLOPS (FP32, all cores, AVX) | ~2 ms | 65-125W |
-| **GPU (NVIDIA RTX 4090)** | ~83 TFLOPS (FP32) | ~0.03 ms | 450W |
-| **GPU with Tensor Cores (A100)** | 312 TFLOPS (dense FP16) | ~0.007 ms | 400W |
-| **TPU v4** | 275 TFLOPS (BF16) | ~0.008 ms | ~200W |
-
-*Ideal times assume peak throughput. A matrix this small will not reach peak on a GPU (kernel launch and memory overheads dominate), and the FP16/BF16 numbers are not directly comparable with FP32.*
-
-
----
-
-**Key Observations:**
-
-1. **Performance Gap**: Peak matmul throughput of tensor hardware (A100, TPU) is two to three orders of magnitude (100-1000x) above a CPU
-2. **Power Efficiency**: Specialized accelerators deliver more operations per watt than general-purpose CPUs and GPUs
-3. **Specialization**: The more specialized the hardware, the better the performance for AI workloads
-4. **Precision Trade-offs**: Tensor Cores/TPUs use lower precision (FP16/BF16) for speed, which is acceptable for most AI applications
-
-
----
-
-### Real Hardware Examples
-
-**Exercise 1. Apple Silicon: CPU vs GPU (MPS backend)**
-```python
-# On-device AI example. PyTorch's "mps" backend runs on the Apple GPU.
-# The Neural Engine is a separate accelerator, reached through Core ML
-# (e.g. after converting the model with coremltools), not through PyTorch.
-import torch, torchvision, time
-
-model = torchvision.models.mobilenet_v2(weights="DEFAULT")  # pretrained weights
-model.eval()
-input_tensor = torch.randn(1, 3, 224, 224)   # one RGB image
-
-# Run on CPU
-start = time.time()
-output_cpu = model(input_tensor)
-cpu_time = time.time() - start
-```
-
----
-
-**Exercise 1 (continued): Run on the Apple GPU**
-```python
-# Run on the Apple GPU (if available)
-if torch.backends.mps.is_available():
-    model = model.to('mps')
-    input_tensor = input_tensor.to('mps')
-    model(input_tensor)            # warm-up run
-    torch.mps.synchronize()
-    start = time.time()
-    output_gpu = model(input_tensor)
-    torch.mps.synchronize()
-    gpu_time = time.time() - start
-    print(f"GPU speedup: {cpu_time/gpu_time:.1f}x")
-```
-
----
-
-
-**Exercise 2. Mixed Precision in Practice**
-```python
-# Using Tensor Cores with mixed precision
-import torch
-
-# Automatic mixed precision (AMP)
-scaler = torch.amp.GradScaler("cuda")   # scales the loss so FP16 gradients don't underflow
-
-# Inside training loop:
-with torch.autocast(device_type="cuda", dtype=torch.float16):  # FP16 matmuls/convs can use Tensor Cores
-    outputs = model(inputs)  # Runs in mixed precision
-    loss = criterion(outputs, targets)
-
-# Backward pass
-scaler.scale(loss).backward()
-scaler.step(optimizer)
-scaler.update()
-```
-
----
-
-### Hardware Specialization Spectrum
-
-```
-General Purpose  →  Specialized
-      ↓                ↓
-   CPU           →   GPU    →   TPU/NPU →   ASIC
-   (All tasks)      (Parallel)  (Matrix)    (One task)
-   
-Examples:
-CPU: Intel Core, AMD Ryzen
-GPU: NVIDIA GeForce, AMD Radeon
-Tensor accelerators: Google TPU, NVIDIA Tensor Cores, Apple Neural Engine
-ASIC: Groq LPU, Cerebras WSE
-```
-
----
-
-### Why This Matters for AI Compilers
-
-**The Compiler's Challenge:**
-```python
-# Same PyTorch code needs to run on different hardware (pseudo-code):
-model = MyNeuralNetwork()
-# The compiler must generate different code for:
-if target == "CPU":
-    # Use AVX-512 instructions, optimize for cache
-    generate_cpu_code(model)
-elif target == "GPU":
-    # Use CUDA threads, shared memory, Tensor Cores
-    generate_gpu_code(model)  
-elif target == "TPU":
-    # Map to systolic array, optimize data flow
-    generate_tpu_code(model)
-elif target == "iPhone":
-    # Use the Neural Engine (via Core ML), optimize for power
-    generate_npu_code(model)
-```
-
----
-
-**Key Takeaway:**
-- **CPUs**: Flexible but slower for tensor operations
-- **GPUs**: Excellent for parallel operations, good balance
-- **TPUs/Tensor Cores**: Specialized for matrix math, fastest for AI
-- **AI Compilers**: Must understand ALL these architectures to generate optimal code
-
-The hardware dictates what optimizations are possible, and the compiler's job is to map the computational graph to the hardware's strengths.
-
----
-
-
-## The AI Compiler: Bridging Models and Hardware
-
-
-### The AI Compilation Pipeline
-
-**Step 1: Model to Computational Graph**
-- AI frameworks (PyTorch, TensorFlow) define models as operations
-- Compiler extracts a directed graph of computations
-- Nodes: Operations (matmul, conv, relu)
-- Edges: Data dependencies (tensors)
-
-
----
-
-**Example Computational Graph:**
-```
-      [Input Image]
-          ↓
-    [Convolution]
-          ↓
-   [Batch Normalization]
-          ↓
-      [ReLU]
-          ↓
-    [Max Pooling]
-          ↓
-     [Output]
-```
-
----
-
-**Step 2: Graph-Level Optimizations**
-- **Operator fusion**: Combine multiple operations into one
-  Example: Conv → BatchNorm → ReLU → FusedConvBNReLU
-- **Constant folding**: Pre-compute constant expressions
-- **Dead code elimination**: Remove unused operations
-- **Layout transformations**: NHWC ↔ NCHW data format transformation  for hardware efficiency
-
-
----
-
-
-**Step 3: Hardware-Specific Lowering**
-- Transform graph to hardware-specific operations
-- Choose optimal kernels from database
-- Generate efficient memory access patterns
-
-
----
-
-
-**Step 4: Code Generation**
-- Generate actual executable code
-- CUDA / PTX for NVIDIA GPUs
-- Metal for Apple devices
-- Vulkan (SPIR-V) for cross-platform GPU
-- LLVM IR for CPUs (this is where the LLVM material from earlier lectures comes back)
-
-
----
-
-### AI Compiler Ecosystem
-
-#### Major Frameworks and Trends
-
-**1. TVM (Apache TVM) - The End-to-End AI Compiler**
-- **Purpose**: Compile models from multiple frameworks (PyTorch, TensorFlow, ONNX) to diverse hardware
-- **Key Innovation**: Automatic tuning (MetaSchedule) - searches, guided by a learned cost model, for fast loop schedules
-- **Target Support**: CPU, GPU (CUDA, ROCm, Metal, Vulkan, OpenCL), FPGA, and custom accelerators
-- **Educational Value**: Implements the full compilation pipeline you're learning about
-
----
-
-```
-Frontend Models
-(PyTorch, TF, ONNX, etc.)
-    ↓
-Relax IR (High-level graph)
-    ↓
-Graph Optimizations
-(Fusion, Constant folding, etc.)
-    ↓
-TensorIR (TIR) - Loop-level
-    ↓
-MetaSchedule
-(Searches for optimal schedules)
-    ↓
-Hardware-Specific Codegen
-(LLVM, CUDA, Metal, Vulkan, etc.)
-    ↓
-Deployable Module
-(Runs on CPU/GPU/FPGA/etc.)
-```
-
----
-
-**Key Components:**
-1. **Relax**: High-level IR for graph optimizations (replaces the older Relay)
-2. **TensorIR**: Low-level IR for loop transformations
-3. **MetaSchedule**: Auto-tuning that uses ML to find fast operator implementations (replaces AutoTVM)
-4. **Runtime**: Lightweight deployment across platforms
-   
----
-
-
-
-**2. XLA (Accelerated Linear Algebra) - Google's Compiler**
-- **Primary Use**: Compiler behind JAX (every `jax.jit`), and opt-in for TensorFlow (`jit_compile=True`) and PyTorch/XLA
-- **Specialization**: Excellent for TPU optimization; also targets GPU and CPU
-- **Ecosystem**: Part of OpenXLA; programs are exchanged as StableHLO (an MLIR dialect)
-
----
-
-**3. MLIR (Multi-Level Intermediate Representation)**
-- **Purpose**: Not a compiler itself, but infrastructure for building compilers
-- **Innovation**: "Dialect" system allows different abstraction levels (tensor ops, low-level loops, hardware ops)
-- **Used By**: Many newer compilers build on MLIR (XLA/StableHLO, IREE for mobile and edge, CIRCT for hardware design)
-
----
-
-**4. TensorRT - NVIDIA's Inference Optimizer**
-- **Focus**: Maximum performance on NVIDIA GPUs
-- **Features**: Layer fusion, precision calibration, kernel auto-tuning
-- **Limitation**: NVIDIA-only, inference-only
-
----
-
-**5. PyTorch 2 (`torch.compile`) - The Compiler Built into the Framework**
-- **TorchDynamo** captures a graph from ordinary Python code (falling back to Python when it cannot)
-- **TorchInductor** generates **Triton** kernels for GPUs and C++/OpenMP code for CPUs
-- Often a one-line change: `model = torch.compile(model)`
-
----
-
-**Current Trends and Developments:**
-
-**1. Unified Multi-Backend Support**
-- Single model compilation to CPU, GPU, TPU, NPU, FPGA
-- Automatic backend selection based on available hardware
-- Dynamic switching between backends at runtime
-
-
----
-
-**2. Advanced Auto-Tuning and AI-for-Compilers**
-- Machine learning to predict optimal optimizations
-- Reinforcement learning for schedule discovery
-- Neural networks that learn to optimize neural networks
-
-
----
-
-**3. Dynamic Shape and Sparsity Support**
-- Better handling of variable-sized inputs
-- Automatic exploitation of sparse tensors
-- Compile-time/runtime hybrid approaches
-
-
----
-
-**4. Energy-Aware Compilation**
-- Optimizing for battery life on mobile devices
-- Thermal-aware scheduling
-- Carbon footprint reduction through compiler optimizations
-
-
----
-
-
-**5. Specialized Hardware Proliferation**
-- Domain-specific accelerators for vision, language models, recommendation
-- New hardware (e.g. compute-in-memory) still at the research stage, each needing its own compiler support
-
----
-
-### Real-World Impact: Case Study
-
-**Before AI Compilers:**
-- Researchers hand-tuned CUDA kernels for each new model
-- Months of optimization for production deployment
-- Hardware-specific code that couldn't run elsewhere
-- Inference latency: 100ms, Power consumption: 10W (illustrative numbers)
-
----
-
-**With Modern AI Compilers:**
-- Write model once in PyTorch/TensorFlow
-- Compiler automatically optimizes for target hardware
-- Hours instead of months for deployment
-- Inference latency: 10ms, Power consumption: 2W (illustrative numbers)
-- Same model runs on cloud GPU, mobile phone, or edge device
-
----
-
-### Hands-On: From Tensor Operations to Compiled Code
-
-**Simple Example: Matrix Multiplication**
-**1. Define in PyTorch (high-level)**
-
-```python
-import torch
-A = torch.randn(1024, 1024)
-B = torch.randn(1024, 1024)
-C = torch.matmul(A, B)  # This is a tensor operation
-```
-
----
-
-**2. What the compiler sees (computational graph)**
- 
-> MatMul(A, B) -> C
-
----
-
-**3. Possible optimizations**
-   - Tiling: Break 1024×1024 into 32×32 blocks
-   - Vectorization: Use SIMD instructions within blocks
-   - Parallelization: Process blocks on multiple GPU cores
-   - Memory layout: Convert to column-major for better cache usage
-
----
-
-**4. Generated code (conceptual CUDA, tiled matmul, N = 1024):**
-```cuda
-// Launch: dim3 block(32, 32); dim3 grid(1024/32, 1024/32);
-__global__ void matmul_kernel(const float* A, const float* B, float* C) {
-    int row = blockIdx.y * blockDim.y + threadIdx.y;
-    int col = blockIdx.x * blockDim.x + threadIdx.x;
-    __shared__ float tileA[32][32], tileB[32][32];     // fast on-chip memory
-    float sum = 0;
-    for (int tile = 0; tile < 1024/32; tile++) {
-        // each thread loads one element of each tile from global memory
-        tileA[threadIdx.y][threadIdx.x] = A[row*1024 + tile*32 + threadIdx.x];
-        tileB[threadIdx.y][threadIdx.x] = B[(tile*32+threadIdx.y)*1024 + col];
-        __syncthreads();                               // wait until the tiles are loaded
-        for (int k = 0; k < 32; k++)                   // partial dot product from the tiles
-            sum += tileA[threadIdx.y][k] * tileB[k][threadIdx.x];
-        __syncthreads();                               // wait before overwriting the tiles
-    }
-    C[row*1024 + col] = sum;
-}
-```
-*Each block loads 32×32 tiles into fast shared memory once and reuses them 32 times: the memory-hierarchy idea from the GPU slides, produced automatically by the compiler.*
-
----
-
-### AI Framework Comparison: PyTorch vs JAX vs TensorFlow
-
-#### PyTorch Example: Dynamic and User-Friendly
-```python
-import torch
-import torch.nn as nn
-
-class SimpleNet(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.fc1 = nn.Linear(784, 128)
-        self.fc2 = nn.Linear(128, 10)
-    def forward(self, x):
-        x = torch.relu(self.fc1(x))
-        return self.fc2(x)
-
-model = SimpleNet()
-x = torch.randn(32, 784)  # Batch of 32 images
-output = model(x)          # runs eagerly: one kernel per operation
-```
-
----
-
-**PyTorch: Compiling and Exporting**
-```python
-# Compile (PyTorch 2): one line, same model code
-compiled_model = torch.compile(model)
-output = compiled_model(x)   # first call compiles; later calls reuse the compiled kernels
-
-# For deployment, export the graph (torch.export / ONNX)
-exported = torch.export.export(model, (x,))
-```
-
-**PyTorch Compilation Flow:**
-```
-PyTorch Model → TorchDynamo (graph capture) → FX graph → TorchInductor → Triton (GPU) / C++ (CPU)
-(TorchScript, `torch.jit`, is the older approach and is now legacy)
-```
-
----
-
-### JAX Example: Functional and Composable
-```python
-import jax
-import jax.numpy as jnp
-from jax import grad, jit, vmap
-
-# Pure functions for neural network
-def predict(params, inputs):
-    # Unpack parameters
-    W1, b1, W2, b2 = params
-    
-    # Forward pass
-    hidden = jnp.dot(inputs, W1) + b1
-    hidden = jnp.maximum(0, hidden)  # ReLU
-    outputs = jnp.dot(hidden, W2) + b2
-    return outputs
-```
-- A *pure* function: no hidden state, the parameters are passed in. This makes tracing and compiling easy (a functional programming idea)
-
----
-
-**JAX: Compile and Differentiate**
-```python
-# JAX random numbers are explicit: split the key, never reuse it
-key = jax.random.PRNGKey(0)
-k1, k2, k3, k4, k5 = jax.random.split(key, 5)
-W1 = jax.random.normal(k1, (784, 128))
-b1 = jax.random.normal(k2, (128,))
-W2 = jax.random.normal(k3, (128, 10))
-b2 = jax.random.normal(k4, (10,))
-params = (W1, b1, W2, b2)
+Costs include search time, compilation, benchmarking, and storing the selected configuration.
 
-compiled_predict = jit(predict)     # trace once, compile with XLA
-x = jax.random.normal(k5, (32, 784))
-output = compiled_predict(params, x)
+A tuned result is conditioned on the workload sample, shapes, dtype, backend, and target; it may not transfer unchanged to another setting.
 
-# Gradients are a program transformation, and can be compiled too
-grad_fn = jit(grad(lambda p, x: predict(p, x).mean()))
-gradients = grad_fn(params, x)
-```
-
----
-
-**JAX Compilation Flow:**
-```
-JAX function → jaxpr (JAX's IR) → StableHLO → XLA optimizations → CPU/GPU/TPU code
-```
-
----
-
-#### TensorFlow Example: Production-Ready
-```python
-import tensorflow as tf
-
-# Define model
-model = tf.keras.Sequential([
-    tf.keras.Input(shape=(784,)),
-    tf.keras.layers.Dense(128, activation='relu'),
-    tf.keras.layers.Dense(10)
-])
-
-# Convert to TensorFlow Lite (now called LiteRT) for mobile
-converter = tf.lite.TFLiteConverter.from_keras_model(model)
-converter.optimizations = [tf.lite.Optimize.DEFAULT]
-tflite_model = converter.convert()
-
-# Save for deployment
-with open('model.tflite', 'wb') as f:
-    f.write(tflite_model)
-```
-
----
-
-**TensorFlow Compilation Flow:**
-```
-Keras Model → TensorFlow Graph (tf.function) → optional XLA → TPU/GPU code
-                                           └→ TFLite/LiteRT converter → mobile/edge
-```
-
----
-
-### From Framework Code to Optimized Hardware
-
-#### Multi-Framework Compilation Example
-
-**Same Model, Different Frameworks:**
-```python
-# PyTorch version
-import torch
-def torch_model(x, W1, b1, W2, b2):
-    h = torch.relu(x @ W1 + b1)
-    return h @ W2 + b2
-
-# JAX version  
-import jax.numpy as jnp
-def jax_model(x, W1, b1, W2, b2):
-    h = jnp.maximum(0, x @ W1 + b1)
-    return h @ W2 + b2
-```
-
----
-
-**Same Model, Different Frameworks (continued)**
-```python
-# TensorFlow version
-import tensorflow as tf
-def tf_model(x, W1, b1, W2, b2):
-    h = tf.nn.relu(tf.matmul(x, W1) + b1)
-    return tf.matmul(h, W2) + b2
-```
-- Three syntaxes, one computation: the compiler's input is the graph, not the source text
-
----
-
-**What the AI Compiler Sees (Unified Computational Graph):**
-```
-      [Input x]
-         ↓
-     MatMul(x, W1)
-         ↓
-      Add(+ b1)
-         ↓
-      ReLU()
-         ↓
-     MatMul(h, W2)
-         ↓
-      Add(+ b2)
-         ↓
-     [Output]
-```
-
----
-
-**Compiler Optimizations Applied:**
-```python
-# 1. Operator Fusion: Combine operations
-# Before: MatMul → Add → ReLU → MatMul → Add
-# After:  FusedMatMulAddReLU → FusedMatMulAdd
-
-# 2. Memory Optimization: Reuse buffers
-# Before: Allocate memory for each intermediate tensor
-# After:  Reuse memory across operations
-#         (liveness analysis on tensors, like register allocation)
-```
-
----
-
-**Hardware-Specific Optimizations (pseudo-code)**
-```python
-if target == "NVIDIA_GPU":
-    # Use Tensor Cores for FP16 matmul
-    # Configure CUDA thread blocks
-    # Optimize shared memory usage
-elif target == "Apple_Silicon":
-    # Hand the model to Core ML, which chooses CPU, GPU or Neural Engine
-    # Use FP16 or 8-bit quantized weights
-    # Optimize for power efficiency
-elif target == "Google_TPU":
-    # Map to systolic array
-    # Optimize for batch processing
-    # Use bfloat16 precision
-```
-
----
-
-**Generated Code for Different Targets (simplified sketches):**
-
-The fused operation: `out = relu(x @ W + b)`, one thread per output element.
-
-```cuda
-// NVIDIA GPU (CUDA): fused matmul + bias + ReLU, no intermediate tensors in memory
-__global__ void fused_dense_relu(const float* x, const float* W, const float* b,
-                                 float* out, int M, int K, int N) {
-    int row = blockIdx.y * blockDim.y + threadIdx.y;
-    int col = blockIdx.x * blockDim.x + threadIdx.x;
-    if (row < M && col < N) {
-        float acc = 0.0f;
-        for (int k = 0; k < K; k++)
-            acc += x[row*K + k] * W[k*N + col];
-        out[row*N + col] = fmaxf(acc + b[col], 0.0f);   // fused bias + ReLU
-    }
-}
-// A real compiler would also tile through shared memory and use Tensor Core (WMMA/MMA) instructions.
-```
-
----
-
-```metal
-// Apple GPU (Metal): the same fused computation
-kernel void fused_dense_relu(device const half* x [[buffer(0)]],
-                             device const half* W [[buffer(1)]],
-                             device const half* b [[buffer(2)]],
-                             device half* out     [[buffer(3)]],
-                             constant uint& K     [[buffer(4)]],
-                             constant uint& N     [[buffer(5)]],
-                             uint2 gid [[thread_position_in_grid]]) {   // gid = (col, row)
-    half acc = 0.0h;
-    for (uint k = 0; k < K; k++)
-        acc += x[gid.y*K + k] * W[k*N + gid.x];
-    out[gid.y*N + gid.x] = max(acc + b[gid.x], 0.0h);
-}
-```
-*Same graph, same fusion, different target syntax (a real compiler also picks tile sizes, vector widths and precision per device).*
-
----
-
-
-## Why This Matters for You
-**Transferable Concepts You Already Know:**
-| Traditional compiler concept | In an AI compiler |
-|------------------------------|-------------------|
-| Lexing and parsing | Capture the model as a computational graph (tracing, graph capture) |
-| Type checking | Verify tensor shapes and dtypes (shape inference) |
-| Control-flow analysis | Handle branching and loops in dynamic models |
-| Dataflow / liveness analysis | Decide when a tensor buffer can be freed or reused |
-| Intermediate representations | Graph IR (Relax, StableHLO, FX) and loop-level IR (TensorIR, Linalg) |
-| Optimization passes | Operator fusion, constant folding, layout transformation |
-| Instruction selection | Choose the kernel or Tensor Core instruction for each operation |
-| Register allocation | Allocation of tensors to registers, shared memory and global memory |
-| Code generation | Emit CUDA/PTX, Metal, LLVM IR, ... |
-
----
-
-
-**Past, Present, and Future**
-
-**Historical Perspective:**
-```
-1970s: C compiler enabled software revolution
-       → Portable code across different CPUs
-       
-2000s: JIT compilers enabled web revolution  
-       → JavaScript runs everywhere
-       
-2020s: AI compilers enabling AI revolution
-       → Neural networks run everywhere
-```
-
 ---
 
-**Current Trends:**
-1. **Unified Compilation**: Single model → CPU/GPU/TPU/NPU
-2. **Automatic Optimization**: Learned cost models and auto-tuning
-3. **Framework-Integrated Compilers**: `torch.compile`, `jax.jit`
-4. **Sustainable AI**: Energy-aware compilation techniques
+## A12. Correctness after optimization
 
+Useful checks include:
 
----
-
-
-
-## Further Learning Path
-
-**If you want to explore more:**
-
-1. **Start Simple**: 
-   - Play with tensor operations in NumPy
-   - Understand how GPUs accelerate these operations
-
-2. **Hands-On Compilers**:
-   - Try the Apache TVM tutorials: compile a small neural network
-   - Try `torch.compile` and inspect the generated code (`TORCH_LOGS=output_code`)
-   - Compare latency before and after, and with different optimization settings
-
-3. **Dive Deeper**:
-   - Read about MLIR and its dialect system
-   - Explore how TensorRT optimizes models
-   - Read about Triton, a Python-embedded language for GPU kernels
-   - Study polyhedral compilation for loop optimizations
+- compare against an unoptimized reference on representative inputs;
+- include boundary shapes, empty dimensions where supported, and broadcasting cases;
+- test exceptional values such as NaN and infinity when relevant;
+- state numerical tolerances and accumulation requirements;
+- check output aliasing, layout, dtype, and device as well as values;
+- use sanitizers or backend diagnostics for low-level kernels.
 
----
-
-### From Here to AI Compiler Expert
-
-**Level 1: Foundation** 
-1. Master tensor operations (NumPy, PyTorch, `jax.numpy`)
-
-2. Understand GPU basics
-   - CUDA programming model
-   - Memory hierarchy (global/shared/registers)
-   - Thread blocks and warps
+For floating-point code, define whether bitwise equality, exact algebraic ordering, or approximate equality is required.
 
-3. Learn one framework deeply
-   Choose: PyTorch, JAX, or TensorFlow
-
 ---
-
-**Level 2: Basics**
 
-1. Study traditional compilers (you're doing this!)
-   - Lexing, parsing, IR, optimizations, codegen
+## A13. Where each IR fits
 
-2. Explore AI compiler tools
-   - Apache TVM: https://tvm.apache.org/ (see its install guide)
-   - MLIR: https://mlir.llvm.org/
-   - ONNX Runtime: `pip install onnxruntime`
+| Level | Example questions |
+|---|---|
+| Captured framework graph | Which operations and Python values were captured? |
+| Portable graph IR | What are the ops, shapes, dtypes, and attributes? |
+| Loop/tensor IR | Which loop nest, tiles, buffers, and schedules implement each op? |
+| Target IR | Which instructions, address spaces, and launch mechanisms are used? |
+| Runtime/module interface | How are inputs bound, memory allocated, and kernels launched? |
 
-3. Try it: compile a small model and measure what the compiler changed
+Names and boundaries vary across systems; the useful skill is identifying the abstraction level.
 
 ---
 
-**Level 3: Advanced Topics** 
+## A14. Reference map
 
-1. Kernel optimization
-   - Polyhedral compilation
-   - Auto-tuning
-   - Memory access patterns
+- **PyTorch:** `torch.compile` and TorchDynamo documentation
+- **JAX:** `jax.jit`, jaxpr, and XLA documentation
+- **TensorFlow:** `tf.function`, XLA, and LiteRT documentation
+- **Apache TVM:** Relax, TensorIR, and MetaSchedule documentation
+- **MLIR:** dialect and lowering documentation
+- **Triton:** language and compiler documentation
+- **NVIDIA TensorRT:** supported-operator, precision, and deployment documentation
 
-2. Hardware-specific optimization
-   - GPU (CUDA, ROCm, Metal)
-   - TPU (XLA optimizations)
-   - Edge devices (LiteRT, Core ML)
+APIs and compilation paths evolve. For implementation work, use the documentation matching the installed version.
 
-3. Write a toy AI compiler
-   - Graph IR implementation
-   - Optimization passes
-   - Code generation for a simple target
-
 ---
 
+<!-- _class: lead -->
 
-**Level 4: Specialization**
+# Final question
 
-| Direction | Focus |
-|-----------|-------|
-| Performance | Extreme optimization for specific hardware |
-| Correctness | Verification and testing of AI compilers |
-| Productivity | Better developer tools and debuggers |
-| Accessibility | Compilers for novel hardware |
-| Sustainability | Energy-efficient compilation techniques |
+Given a new AI-compiler tool, can you identify:
 
-
----
+**its input representation → transformations → lowering decisions → target → runtime → measurement method?**
 
-**Key takeaway**: The concepts you learned in this course—parsing, IRs, optimizations, code generation—are exactly what power AI compilers. 
+That framework matters more than memorizing a list of products.
