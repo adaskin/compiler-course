@@ -68,9 +68,10 @@ By the end of the core lecture, you should be able to:
 1. Explain the stages of an AI compilation pipeline.
 2. Trace a small tensor program through graph capture, validation, fusion, lowering, and code generation.
 3. Explain how CPU, GPU, and accelerator differences affect compiler decisions.
-4. Recognize where PyTorch, JAX, TVM, XLA, MLIR, and TensorRT fit.
+4. Explain how a compiler splits a CUDA program into host and device code and turns a kernel launch into runtime calls.
+5. Recognize where PyTorch, JAX, TVM, XLA, MLIR, and TensorRT fit.
 
-**Roadmap:** tensor programs → hardware constraints → compilation pipeline → tools
+**Roadmap:** tensor programs → hardware constraints → compilation pipeline → compiling CUDA → tools
 
 ---
 
@@ -881,6 +882,352 @@ Higher abstraction reduces some work; it does not eliminate performance reasonin
 <!-- _class: lead -->
 
 # Part 4
+## Compiling a CUDA program: one source file, two processors
+
+What does the compiler do with a kernel function and its launch?
+
+---
+
+## A CUDA program is two programs
+
+```cuda
+__global__ void vadd(const float *a, const float *b, float *c, int n) {   // runs on the GPU
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n)
+        c[i] = a[i] + b[i];
+}
+
+void launch(const float *d_a, const float *d_b, float *d_c, int n) {      // runs on the CPU
+    int threads = 256;
+    int blocks  = (n + threads - 1) / threads;
+    vadd<<<blocks, threads>>>(d_a, d_b, d_c, n);                           // CPU starts GPU work
+}
+```
+
+| Qualifier | Runs on | Called from |
+|---|---|---|
+| `__global__` (a **kernel**) | GPU | CPU (a launch), returns `void` |
+| `__device__` | GPU | GPU code |
+| `__host__` (the default) | CPU | CPU code |
+
+---
+
+## Why this complicates compilation
+
+A C compiler translates one program for one processor. A CUDA compiler must handle:
+
+1. **Two instruction sets in one file:** x86/Arm for the host, PTX/SASS for the GPU.
+2. **Two memories:** a `float *` may point to CPU or GPU memory, and the C type does not say which. Dereferencing `d_a` on the CPU compiles, then crashes.
+3. **A launch is not a call:** it creates thousands of threads, takes a grid configuration, copies its arguments to the GPU, and returns **before** the kernel finishes.
+4. **Restricted device code:** no exceptions, a small standard library, and recursion is expensive.
+5. **Many GPU generations:** the instruction encoding changes between architectures.
+6. **Linking:** the executable must carry the GPU code and find the right kernel at run time.
+
+---
+
+## Semantic analysis: where may a function run?
+
+The execution space is checked like a type. Real errors from clang:
+
+```cuda
+__device__ float square(float x) { return x * x; }
+__global__ void k(float *c) { c[threadIdx.x] = square(c[threadIdx.x]); }
+
+void host_code(float *d_c) {
+    float y = square(2.0f);   // error: no matching function for call to 'square'
+                              //   note: call to __device__ function from __host__ function
+    k(d_c);                   // error: call to global function 'k' not configured
+}
+```
+
+- A kernel can only be **launched** with `<<<grid, block>>>`, never called directly.
+- Host code cannot call device functions, and device code cannot call host functions.
+- Pointers are **not** checked this way: memory spaces are not part of the C type.
+
+---
+
+## Split compilation: two passes over one file
+
+```text
+                           vadd.cu
+              ┌───────────────┴───────────────┐
+         device pass                      host pass
+   __global__, __device__          host code; each kernel
+              │                       becomes a "stub"
+   LLVM IR (NVPTX target)                     │
+              │                      LLVM IR (x86, Arm)
+    PTX (virtual GPU ISA)                     │
+              │ ptxas                         │
+   SASS (.cubin, per GPU)                     │
+              │ fatbinary                     │
+         fat binary ── embedded in ──▶ host object file
+                                              │ link with the CUDA runtime
+                                         executable
+```
+
+- `nvcc` runs NVIDIA's LLVM-based device compiler plus your host compiler (gcc, cl).
+- `clang` can compile CUDA too and does both passes itself. `nvcc --keep` or `nvcc -v` show every step.
+
+---
+
+## Device side: thread indices become special registers
+
+LLVM IR produced by `clang --cuda-device-only -O2` for `vadd` (value names simplified):
+
+```llvm
+define void @_Z4vaddPKfS0_Pfi(ptr %a, ptr %b, ptr %c, i32 %n) {
+  %bid = call i32 @llvm.nvvm.read.ptx.sreg.ctaid.x()   ; blockIdx.x
+  %bdim = call i32 @llvm.nvvm.read.ptx.sreg.ntid.x()   ; blockDim.x
+  %tid = call i32 @llvm.nvvm.read.ptx.sreg.tid.x()     ; threadIdx.x
+  %t = mul i32 %bid, %bdim
+  %i = add i32 %t, %tid
+  %inb = icmp slt i32 %i, %n
+  br i1 %inb, label %body, label %exit
+  ...                                                   ; loads, fadd, store
+}
+!nvvm.annotations = !{!0}
+!0 = !{ptr @_Z4vaddPKfS0_Pfi, !"kernel", i32 1}         ; marks it as a kernel
+```
+
+- `threadIdx` is not a variable in memory: each read becomes a special-register intrinsic.
+- The usual LLVM optimizations (lectures 11 and 12) run on this IR before PTX is emitted.
+
+---
+
+## Device side: the generated PTX
+
+LLVM's NVPTX back end, real output (parameter list shortened, comments added):
+
+```text
+.visible .entry _Z4vaddPKfS0_Pfi(            // .entry = kernel, callable from the host
+    .param .u64 _Z4vaddPKfS0_Pfi_param_0, ... .param .u32 _Z4vaddPKfS0_Pfi_param_3)
+{
+    .reg .pred %p<2>;  .reg .b32 %r<6>;  .reg .f32 %f<4>;  .reg .b64 %rd<11>;
+    ld.param.u32    %r1, [_Z4vaddPKfS0_Pfi_param_3];   // n
+    mov.u32         %r2, %ctaid.x;                      // blockIdx.x
+    mov.u32         %r3, %ntid.x;                       // blockDim.x
+    mov.u32         %r4, %tid.x;                        // threadIdx.x
+    mad.lo.s32      %r5, %r2, %r3, %r4;                 // i = bid*bdim + tid
+    setp.ge.s32     %p1, %r5, %r1;                      // p1 = (i >= n)
+@%p1 bra            $L__BB0_2;                          // skip the body
+    ...                                                 // address computation
+    ld.global.f32   %f1, [%rd3];                        // a[i] from GPU global memory
+    ld.global.f32   %f2, [%rd2];                        // b[i]
+    add.f32         %f3, %f1, %f2;
+    st.global.f32   [%rd1], %f3;                        // c[i]
+$L__BB0_2:
+    ret;
+}
+```
+
+---
+
+## PTX is a virtual instruction set
+
+<div class="columns">
+<div>
+
+**PTX** (like LLVM IR or Java bytecode)
+
+- Stable across GPU generations
+- **Unlimited virtual registers**: `%r<6>` declares `%r0`…`%r5`
+- Memory spaces are explicit: `.param`, `.global`, `.shared`, `.local`
+
+</div>
+<div>
+
+**SASS** (the real machine code)
+
+- One encoding per GPU architecture (`sm_80`, `sm_90`, …)
+- `ptxas` does **register allocation** and instruction scheduling
+- `cuobjdump -sass` shows it
+
+</div>
+</div>
+
+A **fat binary** holds SASS for the GPUs you compiled for, plus PTX. On a newer GPU, the driver **JIT-compiles** the PTX and caches the result, just as a JVM compiles bytecode.
+
+```bash
+nvcc -gencode arch=compute_80,code=sm_80 -gencode arch=compute_80,code=compute_80 vadd.cu
+#        SASS for A100-class GPUs ──────┘     PTX for future GPUs ─────────────┘
+```
+
+---
+
+## Host side: a launch is rewritten into runtime calls
+
+What clang generates for `vadd<<<blocks, threads>>>(d_a, d_b, d_c, n)` (real IR, written as C):
+
+```c
+if (__cudaPushCallConfiguration(dim3(blocks), dim3(threads), 0, 0) == 0)
+    __device_stub__vadd(d_a, d_b, d_c, n);           // looks like an ordinary call
+
+void __device_stub__vadd(const float *a, const float *b, float *c, int n) {
+    void *args[4] = { &a, &b, &c, &n };               // marshal the arguments
+    dim3 grid, block;  size_t shmem;  cudaStream_t stream;
+    __cudaPopCallConfiguration(&grid, &block, &shmem, &stream);
+    cudaLaunchKernel((void *)__device_stub__vadd,      // which kernel
+                     grid, block, args, shmem, stream);
+}
+```
+
+- The `<<< >>>` syntax is a language extension; the compiler lowers it to library calls.
+- The stub's address serves as the kernel's identity on the host.
+- `cudaLaunchKernel` only **queues** the work and returns.
+
+---
+
+## Registration: how the runtime finds the kernel
+
+The host object also gets a constructor that runs **before `main`** (real IR, as C):
+
+```c
+static void __cuda_module_ctor(void) {
+    void **h = __cudaRegisterFatBinary(&__cuda_fatbin_wrapper);   // embedded GPU code
+    __cudaRegisterFunction(h, (void *)__device_stub__vadd,        // host stub address
+                           "_Z4vaddPKfS0_Pfi", ...);              //   ↔ device kernel name
+    __cudaRegisterFatBinaryEnd(h);
+    atexit(__cuda_module_dtor);
+}
+```
+
+At a launch the runtime:
+
+1. maps the stub address to the kernel name, then to its code in the fat binary;
+2. loads the module onto the GPU, JIT-compiling the PTX if no matching SASS exists;
+3. copies `args` into the kernel's `.param` space and queues the grid on the stream.
+
+---
+
+## What CUDA's compiler does for you
+
+| The compiler and runtime handle | You still handle |
+|---|---|
+| one source file and one language for both sides | allocating GPU memory (`cudaMalloc`) |
+| checking where each function may run | copying data (`cudaMemcpy`) |
+| `<<< >>>` → stub, argument packing, launch | choosing grid and block sizes |
+| embedding GPU code, registering kernels | synchronizing (`cudaDeviceSynchronize`) |
+| JIT for GPUs that did not exist at build time | checking errors (`cudaGetLastError`) |
+
+<div class="callout">
+
+A kernel launch **looks like** a function call, but it is asynchronous, runs many copies of the function, and can fail later. The compiler hides the plumbing, not the execution model.
+
+</div>
+
+---
+
+## Compare: no compiler support (OpenCL style)
+
+Without single-source compilation, the host program does the compiler's work at run time:
+
+```c
+const char *src = "__kernel void vadd(__global const float *a, ...) { ... }";
+cl_program p = clCreateProgramWithSource(ctx, 1, &src, NULL, &err);
+clBuildProgram(p, 0, NULL, NULL, NULL, NULL);       // compile while the program runs
+cl_kernel k = clCreateKernel(p, "vadd", &err);      // find the kernel by a string
+clSetKernelArg(k, 0, sizeof(cl_mem), &d_a);         // arguments one by one,
+clSetKernelArg(k, 1, sizeof(cl_mem), &d_b);         // with no type checking
+clSetKernelArg(k, 2, sizeof(cl_mem), &d_c);
+clSetKernelArg(k, 3, sizeof(int), &n);
+clEnqueueNDRangeKernel(queue, k, 1, NULL, &global_size, &local_size, 0, NULL, NULL);
+```
+
+- A typo in the kernel is found at run time, not at build time.
+- CuPy `RawKernel` (appendix A9) works the same way: CUDA source in a string, compiled at run time.
+- CUDA moved this work into the compiler; OpenCL keeps it in a library.
+
+---
+
+## Inside the kernel: compiling for SIMT
+
+The GPU runs threads in **warps** of 32 that execute one instruction together.
+If threads of a warp take different branches, both paths run one after the other (**divergence**).
+
+```cuda
+if (x[i] > 0.0f) x[i] = 2.0f * x[i];
+else             x[i] = 0.0f;
+```
+
+The compiler removes this short branch (if-conversion). Real PTX:
+
+```text
+ld.global.f32   %f1, [%rd4];               // x[i]
+setp.gt.f32     %p2, %f1, 0f00000000;      // p2 = x[i] > 0
+add.f32         %f2, %f1, %f1;             // 2 * x[i], computed by every thread
+selp.f32        %f3, %f2, 0f00000000, %p2; // select: p2 ? 2*x[i] : 0
+st.global.f32   [%rd4], %f3;
+```
+
+Every thread runs the same instructions, so the warp does not diverge here. Long branches stay as branches.
+
+---
+
+## Device functions and calls
+
+```cuda
+__device__ float square(float x) { return x * x; }
+__global__ void k(float *c) { c[threadIdx.x] = square(c[threadIdx.x]); }
+```
+
+Real PTX for `k`: the call is gone.
+
+```text
+ld.global.f32   %f1, [%rd4];
+mul.f32         %f2, %f1, %f1;      // square() inlined
+st.global.f32   [%rd4], %f2;
+```
+
+- GPU compilers inline aggressively: a real call follows a calling convention and may need a stack in slow per-thread local memory.
+- This is why recursion and function pointers are expensive in device code.
+
+---
+
+## Register allocation decides occupancy
+
+On an A100 each SM (GPU core) has **65,536 registers**, shared by all its threads.
+
+| Registers per thread | Threads per SM | Effect |
+|---|---|---|
+| 32 | 2048 (the hardware maximum) | many warps to hide memory latency |
+| 64 | 1024 | half as many warps |
+| 128 | 512 | latency is harder to hide |
+| more than the limit (255) | — | spills to slow local memory |
+
+- `ptxas` makes the register-allocation trade-off from lecture 13, with a new cost: **parallelism**.
+- `nvcc -Xptxas -v` reports registers per kernel; `__launch_bounds__` or `-maxrregcount` limit them.
+
+---
+
+## Quick check
+
+1. Why does `threadIdx.x` become `mov.u32 %r4, %tid.x` instead of a load from memory?
+2. The host dereferences a device pointer `d_a[0]`. Does it compile? What happens at run time?
+3. What does the compiler generate for `<<<blocks, threads>>>`, and why does the call return before the kernel finishes?
+4. Your program was built only for `sm_80`. What happens on an `sm_90` GPU if the fat binary also contains PTX? And without the PTX?
+5. Why can adding a few local variables to a kernel make it slower even when the arithmetic does not change?
+
+---
+
+## Back to AI compilers
+
+An AI compiler generates **both halves** that we just studied:
+
+| CUDA C by hand | Triton / TorchInductor |
+|---|---|
+| kernel written in CUDA C | kernel generated or written in Python |
+| `nvcc` device pass → PTX → SASS | Triton IR (MLIR) → LLVM IR → PTX → cubin |
+| host stub + `cudaLaunchKernel` | generated Python/C++ launcher |
+| fat binary in the executable | on-disk kernel cache |
+| grid chosen by you | grid and block sizes chosen (and autotuned) by the compiler |
+
+The same problems remain: two processors, two memories, asynchronous launches, and register pressure.
+
+---
+
+<!-- _class: lead -->
+
+# Part 5
 ## Frameworks and compiler ecosystem
 
 Where do the tools implement these ideas?
@@ -978,6 +1325,7 @@ Use `out = relu(x @ W + b)`:
 2. Name one graph-level optimization and explain its benefit.
 3. Name one lowering decision that depends on the target.
 4. Why might a compiled small workload show little or no speedup?
+5. What does the compiler generate for `kernel<<<blocks, threads>>>(args)`?
 
 ---
 
@@ -1020,6 +1368,7 @@ You will:
 3. Compare eager and compiled execution.
 4. Inspect generated code when the installed version supports it.
 5. Measure performance without including compilation by accident.
+6. Read the PTX and host code that a CUDA compiler generates.
 
 ```bash
 python -m pip install torch
@@ -1201,6 +1550,27 @@ Consider:
 - Did either measurement include memory allocation or host/device copies?
 
 **A benchmark tests a complete execution path, not just an isolated arithmetic kernel.**
+
+---
+
+## Lab 6 — Look inside a compiled CUDA kernel
+
+Use Compiler Explorer (godbolt.org, language "CUDA C++", compiler NVCC) or a local CUDA toolkit:
+
+```bash
+nvcc -ptx vadd.cu -o vadd.ptx                       # device code as PTX
+nvcc -cubin -arch=sm_80 vadd.cu -o vadd.cubin       # real GPU code (SASS) ...
+cuobjdump -sass vadd.cubin                          # ... and its disassembly
+nvcc -c -arch=sm_80 -Xptxas -v vadd.cu              # registers used per kernel
+nvcc --keep -arch=sm_80 vadd.cu                     # keep every intermediate file
+```
+
+Questions:
+
+1. Find `blockIdx.x * blockDim.x + threadIdx.x` in the PTX and in the SASS.
+2. How many registers does the PTX declare, and how many does `ptxas` report?
+3. Add the `if (x[i] > 0)` kernel from Part 4. Does the PTX contain a branch or a `selp`?
+4. In the `--keep` files, find the generated `__device_stub__` function.
 
 ---
 
