@@ -657,6 +657,10 @@ This connects local optimization and register allocation to modern tensor compil
 
 A complete implementation also handles memory allocation, data copies, kernel launches, and error handling.
 
+> PTX (Parallel Thread Execution) and SASS (Streaming Assembly) are the two primary instruction sets used in the NVIDIA GPU compilation pipeline
+- CUDA C++ is compiled by nvcc into PTX (machine independent-virtual registers). ⁠
+- PTX is assembled by ptxas into SASS (architecture-specific machine code-real registers etc)
+
 ---
 
 ## Conceptual CPU implementation
