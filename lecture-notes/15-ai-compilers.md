@@ -455,9 +455,59 @@ What overheads might dominate a small workload?
 # Part 3
 ## The AI compilation pipeline
 
+
 We now have the input metadata and the hardware constraints.
 
 ---
+
+```text
+ONNX / PyTorch / JAX / TF
+        ↓  (frontend import)
+   Relax IR          ← graph-level, successor to Relay
+        ↓  (fusion, layout, algebraic passes)
+   TIR / TIRx        ← loop-level, like "affine loops"
+        ↓  (scheduling: tiling, vectorization, thread binding)
+   Code Generation
+        ↓
+   LLVM IR → machine code   (CPU, NVPTX, AMDGPU)
+   OR source string → vendor compiler  (CUDA C → nvcc → PTX → SASS,
+                                        OpenCL C, Metal, WGSL, SPIR-V)   
+```
+---
+
+| IR Level | Class | Analogy |
+|---|---|---|
+| **Relax** (graph) | `relax.Function` | ≈ StableHLO / Relay |
+| **TIR / TIRx** (loop) | `tir.PrimFunc` | ≈ LLO (loop nests, tile schedules) |
+| **Codegen output** | LLVM IR or source string | ≈ PTX (for GPU) or VLIW (for TPU) |
+
+---
+
+### Codegen Backend
+
+| Target | Path | Output |
+|---|---|---|
+| CPU (x86/ARM) | TIR → LLVM IR → MCJIT | Native machine code |
+| NVIDIA GPU | TIR → CUDA C → `nvcc` | PTX / cubin |
+| NVIDIA (direct) | TIR → LLVM NVPTX | PTX |
+| AMD GPU | TIR → LLVM AMDGPU | AMDGPU ISA |
+| Apple GPU | TIR → Metal Shading Language | MSB |
+| Vulkan / WebGPU | TIR → SPIR-V / WGSL | Binary / source |
+| OpenCL | TIR → OpenCL C | Source |
+
+---
+
+### BYOC (Bring Your Own Codegen)
+
+TVM can partition the graph and offload subgraphs to vendor libraries instead of generating its own kernels:
+
+- cuBLAS / cuDNN — GEMM and conv offloaded to NVIDIA's optimized libraries ⁠
+- TensorRT — serialized subgraphs exported as .plan files
+- Intel DNNL / oneDNN — CPU inference
+- Custom NPUs — via the external codegen interface
+
+---
+
 
 ## Step 1: capture or import the computation
 
